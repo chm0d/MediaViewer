@@ -839,7 +839,7 @@ function renderEmpty() {
   els.emptyText.textContent = filtering
     ? `Nothing ${all ? "on any drive" : "here"} fits your search and filters.${searchTerms(els.searchInput.value).length ? " Every keyword must match." : ""}`
     : state.scanError ? "Connect the drive and refresh, or add another one."
-    : "Add one or more drives or folders. Reel finds every video inside, including subfolders.";
+    : "Add one or more drives or folders. MediaViewer finds every video inside, including subfolders.";
   els.emptyBtn.textContent = filtering ? "Clear search and filters" : "Add drive";
 }
 

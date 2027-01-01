@@ -1,4 +1,4 @@
-# Velocity Media Dashboard
+# MediaViewer
 
 A fast, responsive browser-based video dashboard for scanning folders, browsing large video libraries, and playing files with an intuitive interface.
 
