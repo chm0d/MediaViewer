@@ -26,6 +26,7 @@ const state = {
   others: new Map(), // videos found on the drives that are not open
   searchAll: loadJSON(ALL_DRIVES_KEY, false) === true,
   filtered: [],
+  from: 0, // the cards on the page are for filtered[from] up to filtered[shown]
   shown: 0,
   cards: new Map(), // the cards in the main list, by video
   folder: "",
@@ -53,7 +54,8 @@ const diag = { interruptions: 0, timerId: 0 };
 
 const thumbObserver = new IntersectionObserver(onThumbVisible, { rootMargin: "300px 0px" });
 const moreObserver = new IntersectionObserver((entries) => {
-  if (entries.some((entry) => entry.isIntersecting)) showMore();
+  if (entries.some((entry) => entry.isIntersecting && entry.target === els.sentinel)) showMore();
+  if (entries.some((entry) => entry.isIntersecting && entry.target === els.topSentinel)) showEarlier();
 }, { rootMargin: "900px 0px" });
 
 
@@ -68,6 +70,7 @@ function bootstrap() {
   render();
   moreObserver.observe(els.sentinel);
   if (state.path) void scanFromServer(state.path); // the stored list is only what was there last time
+  void loadSavedLists();
 }
 
 /* -------------------- Server -------------------- */
@@ -221,7 +224,7 @@ function removeDrive(path) {
   scans.failed.delete(path);
   scans.waiting = scans.waiting.filter((p) => p !== path);
   if (open) selectDrive(state.drives[Math.min(index, state.drives.length - 1)] || "");
-  else { renderDrives(); if (state.searchAll) refilter(true); }
+  else { renderDrives(); if (state.searchAll) refilter(true); else renderStatus(); }
   renderRemoval();
 }
 
@@ -232,7 +235,7 @@ function undoRemoval() {
   saveJSON(DRIVES_KEY, state.drives);
   if (known) scans.done.set(path, known);
   if (open) selectDrive(path);
-  else { renderDrives(); if (state.searchAll) refilter(true); }
+  else { renderDrives(); if (state.searchAll) refilter(true); else renderStatus(); }
 }
 
 function dropRemoval() {
@@ -334,9 +337,10 @@ function searchText(video) {
 /* -------------------- Search across drives -------------------- */
 
 const videoById = (id) => state.byId.get(id) || state.others.get(id);
-const searchingAll = () => state.searchAll && state.drives.length > 1 && searchTerms(els.searchInput.value).length > 0;
+const searchingAll = () => state.searchAll && state.drives.length > 1;
 const otherDrives = () => state.drives.filter((path) => path !== state.path);
-const unreadDrives = () => otherDrives().filter((path) => !scans.done.has(path) && !scans.failed.has(path));
+// Including those of which only the list from last time is known.
+const unreadDrives = () => otherDrives().filter((path) => (scans.done.get(path) || { early: true }).early && !scans.failed.has(path));
 const driveOf = (video) => state.drives.filter((path) => video.path.startsWith(path.endsWith("/") ? path : `${path}/`))
   .sort((a, b) => b.length - a.length)[0] || "";
 
@@ -348,32 +352,53 @@ function setSearchAll(on) {
   refilter();
 }
 
-// Reads the drives that have not been opened yet, a couple at a time.
+// For the total: what the other drives held when they were last read. That does not wake them up.
+// Only a drive that was never read has to be read now.
+async function loadSavedLists() {
+  for (const path of otherDrives()) {
+    if (scans.done.has(path) || scans.reading.has(path)) continue;
+    const saved = await apiGet("scan", { root: path, saved: 1 }).catch(() => null);
+    if (!saved || !state.drives.includes(path) || path === state.path || scans.done.has(path)) continue;
+    if (saved.videos) scans.done.set(path, { videos: saved.videos, note: "", early: true });
+    else if (saved.missing) scans.failed.add(path);
+  }
+  if (searchingAll()) refilter(true);
+  readOtherDrives();
+  renderStatus();
+}
+
+// Reads the drives that have not been opened yet, a couple at a time. While only one drive is shown,
+// the lists from last time will do.
 function readOtherDrives() {
-  scans.waiting = unreadDrives().filter((path) => !scans.reading.has(path));
+  scans.waiting = unreadDrives().filter((path) => !scans.reading.has(path) && (searchingAll() || !scans.done.has(path)));
   while (scans.reading.size < MAX_BACKGROUND_SCANS && scans.waiting.length) void readDrive(scans.waiting.shift());
 }
 
 async function readDrive(path) {
   scans.reading.add(path);
+  let changed = true;
   try {
     const fresh = sharedScan(path);
     fresh.catch(() => {}); // handled below
-    const saved = await savedScan(path);
+    const saved = scans.done.has(path) ? null : await savedScan(path);
     if (saved && scans.reading.has(path) && state.drives.includes(path) && path !== state.path && !scans.done.has(path)) {
       scans.done.set(path, { videos: saved, note: "", early: true });
       if (searchingAll()) refilter(true);
     }
     const payload = await fresh;
-    if (state.drives.includes(path) && path !== state.path) scans.done.set(path, { videos: payload.videos, note: skippedNote(payload) });
+    if (state.drives.includes(path) && path !== state.path) {
+      const before = (scans.done.get(path) || { videos: [] }).videos;
+      changed = !sameVideos(before, payload.videos);
+      if (!changed) addDetails(before, payload.videos);
+      scans.done.set(path, { videos: changed ? payload.videos : before, note: skippedNote(payload) });
+    }
   } catch {
     scans.failed.add(path);
     if (scans.done.get(path)?.early) scans.done.delete(path);
   }
   scans.reading.delete(path);
-  if (!state.searchAll) return;
   readOtherDrives();
-  if (searchingAll()) refilter(true); else renderStatus();
+  if (searchingAll() && changed) refilter(true); else { renderStatus(); renderEmpty(); }
 }
 
 // One scan per drive at a time, shared by everything that needs it.
@@ -393,16 +418,26 @@ function refresh() {
   lengths.failed.clear();
   if (searchingAll()) {
     scans.failed.clear();
-    otherDrives().forEach((path) => scans.done.delete(path));
+    otherDrives().forEach((path) => { if (scans.done.has(path)) scans.done.get(path).early = true; });
     readOtherDrives();
   }
   void scanFromServer(state.path);
 }
 
-// Everything the current search looks through. Drives can overlap, so each video is kept once.
+// Everything the current search looks through, in the chosen order. Drives can overlap, so each video is
+// kept once. All drives together hold tens of thousands, so this is only done again when something changed.
+const pool = { lists: [], sort: "", videos: [] };
 function searchPool() {
-  if (!searchingAll()) return state.videos;
+  const lists = [state.videos, ...(searchingAll() ? otherDrives().map((path) => (scans.done.get(path) || {}).videos) : [])];
+  const same = lists.length === pool.lists.length && lists.every((list, i) => list === pool.lists[i]);
+  if (same && pool.sort === filters.sort && filters.sort !== "duration") return pool.videos; // lengths are still being learned
+  Object.assign(pool, { lists, sort: filters.sort, videos: (same ? pool.videos : gatherVideos()).slice().sort(sortOrder()) });
+  return pool.videos;
+}
+
+function gatherVideos() {
   state.others = new Map();
+  if (!searchingAll()) return state.videos;
   otherDrives().forEach((path) => {
     const known = scans.done.get(path);
     if (known) known.videos.forEach((v) => { if (!state.byId.has(v.id)) state.others.set(v.id, v); });
@@ -413,12 +448,16 @@ function searchPool() {
 // keepPlace: more results arrived by themselves, so do not throw the reader back to the first batch.
 function refilter(keepPlace = false) {
   const shown = keepPlace ? state.shown : 0;
+  const reading = keepPlace && state.from ? state.filtered[state.from + firstInView()] : null; // after a jump by letter
+  const top = reading && els.videoContainer.children[firstInView()].getBoundingClientRect().top;
   if (searchingAll()) readOtherDrives();
   markFolders();
   renderFormats();
   applyFilters();
   renderCards();
-  while (state.shown < Math.min(shown, state.filtered.length)) showMore();
+  const at = reading ? state.filtered.findIndex((v) => v.id === reading.id) : -1;
+  if (at >= 0) showAt(at, top);
+  else if (!reading) while (state.shown < Math.min(shown, state.filtered.length)) showMore();
 }
 
 /* -------------------- Rendering -------------------- */
@@ -463,7 +502,7 @@ function renderDrives() {
   if (hadFocus) (els.driveList.querySelector(".active .drive-btn") || els.browseBtn).focus();
   els.allDrivesBtn.hidden = state.drives.length < 2;
   els.allDrivesBtn.setAttribute("aria-pressed", String(state.searchAll));
-  els.searchInput.placeholder = state.searchAll && state.drives.length > 1 ? "Search all drives" : "Search videos";
+  els.searchInput.placeholder = state.searchAll && state.drives.length > 1 ? "Search all drives" : "Search this drive";
   els.scanBtn.disabled = !state.path || state.scanning;
 }
 
@@ -478,9 +517,9 @@ function renderFolders() {
   els.folderList.replaceChildren(...[["", state.videos.length], ...names.map((n) => [n, counts.get(n)])].map(([name, count]) => {
     const btn = make("button", "folder");
     btn.type = "button";
-    btn.title = name;
+    btn.title = name || "Every folder on this drive";
     btn.dataset.folder = name;
-    btn.append(make("span", "", name || "All videos"), make("span", "", count.toLocaleString()));
+    btn.append(make("span", "", name || "All folders"), make("span", "", count.toLocaleString()));
     btn.addEventListener("click", () => {
       state.folder = name;
       if (searchingAll()) setSearchAll(false); // picking a folder narrows the search to it
@@ -551,9 +590,8 @@ function applyFilters() {
     if (format && video.ext !== format) return false;
     return patterns.every((pattern) => pattern.test(searchText(video)));
   });
-  const order = sortOrder();
-  state.filtered = candidates.filter(fitsLength).sort(order);
-  readLengths(needsLengths() ? candidates.filter((v) => !v.duration).sort(order) : []);
+  state.filtered = candidates.filter(fitsLength); // the pool is in order already
+  readLengths(needsLengths() ? candidates.filter((v) => !v.duration) : []);
 }
 
 function sortOrder() {
@@ -619,7 +657,8 @@ function takeOut(video) {
   if (at < 0) return;
   state.filtered.splice(at, 1);
   if (at >= state.shown) return;
-  els.videoContainer.children[at].remove();
+  if (at < state.from) { state.from -= 1; state.shown -= 1; return; }
+  els.videoContainer.children[at - state.from].remove();
   state.cards.delete(video.id);
   state.shown -= 1;
 }
@@ -635,9 +674,10 @@ function insertVideo(video) {
   }
   state.filtered.splice(low, 0, video);
   if (low >= state.shown) return; // showMore gets to it
+  if (low < state.from) { state.from += 1; state.shown += 1; return; } // and showEarlier to this
   const card = buildCard(video);
   state.cards.set(video.id, card);
-  els.videoContainer.insertBefore(card, els.videoContainer.children[low]);
+  els.videoContainer.insertBefore(card, els.videoContainer.children[low - state.from]);
   state.shown += 1;
   thumbObserver.observe(card);
 }
@@ -649,16 +689,11 @@ function showLengthProgress() {
   renderLetters();
   if (lengths.wanted && Math.abs(window.scrollY - letters.scrollY) > 50) lengths.wanted = ""; // the reader moved on
   if (lengths.wanted && letters.first.has(lengths.wanted)) jumpToLetter(lengths.wanted);
-  moreObserver.unobserve(els.sentinel);
-  moreObserver.observe(els.sentinel);
+  watchEnds();
 }
 
 function renderCards() {
-  resetThumbs();
-  state.shown = 0;
-  state.cards.clear();
-  els.videoContainer.replaceChildren();
-  els.videosHeading.textContent = searchingAll() ? "All drives" : state.folder || (state.path ? `All videos on ${baseName(state.path)}` : "All videos");
+  clearCards(0);
   renderStatus();
   renderEmpty();
   showMore();
@@ -667,14 +702,27 @@ function renderCards() {
   observeThumbs(els.continueRow);
 }
 
+function clearCards(from) {
+  resetThumbs();
+  state.from = from;
+  state.shown = from;
+  state.cards.clear();
+  els.videoContainer.replaceChildren();
+  watchEnds();
+}
+
 /* -------------------- Letter index -------------------- */
 
 const letters = { first: new Map(), key: "", pressed: "", scrollY: -1, frame: 0 }; // first: where each letter starts in the list
 
 // What a name is filed under: a digit, a letter without its accent, or "#" for everything else.
+const letterCache = new WeakMap();
 function letterOf(video) {
-  const char = video.name.charAt(0).normalize("NFD").charAt(0).toUpperCase();
-  return /[0-9A-Z]/.test(char) ? char : "#";
+  if (!letterCache.has(video)) {
+    const char = video.name.charAt(0).normalize("NFD").charAt(0).toUpperCase();
+    letterCache.set(video, /[0-9A-Z]/.test(char) ? char : "#");
+  }
+  return letterCache.get(video);
 }
 
 function buildLetters() {
@@ -721,14 +769,23 @@ function jumpToLetter(key) {
     markLetter(key);
     return;
   }
-  const index = letters.first.get(key);
-  while (state.shown < Math.min(index + BATCH_SIZE, state.filtered.length)) showMore();
   const tools = document.querySelector(".tools");
   const { position, top } = getComputedStyle(tools);
   const covered = position === "sticky" ? parseFloat(top) + tools.offsetHeight : 0;
-  window.scrollTo(0, window.scrollY + els.videoContainer.children[index].getBoundingClientRect().top - covered - 16);
+  showAt(letters.first.get(key), covered + 16);
   letters.scrollY = window.scrollY;
   markLetter(key);
+}
+
+// Puts one video at this height in the window. When it is far from the cards on the page, those are
+// replaced by the ones around it: building everything in between could take many seconds.
+function showAt(index, top) {
+  if (index < state.from || index > state.shown + 5 * BATCH_SIZE) {
+    clearCards(Math.max(0, Math.floor(index / BATCH_SIZE - 1) * BATCH_SIZE));
+    observeThumbs(els.continueRow);
+  }
+  while (state.shown < Math.min(index + BATCH_SIZE, state.filtered.length)) showMore();
+  window.scrollTo(0, window.scrollY + els.videoContainer.children[index - state.from].getBoundingClientRect().top - top);
 }
 
 function markLetter(key) {
@@ -750,8 +807,13 @@ function trackLetter() {
   letters.frame = 0;
   if (Math.abs(window.scrollY - letters.scrollY) < 2) return;
   letters.scrollY = -1;
+  if (filters.sort !== "name" || !els.videoContainer.children.length) { markLetter(""); return; }
+  const key = letterOf(state.filtered[state.from + firstInView()]);
+  if (key !== letters.key) markLetter(key);
+}
+
+function firstInView() {
   const cards = els.videoContainer.children;
-  if (filters.sort !== "name" || !cards.length) { markLetter(""); return; }
   const line = Math.max(0, document.querySelector(".tools").getBoundingClientRect().bottom) + 20;
   let low = 0;
   let high = cards.length - 1;
@@ -759,8 +821,7 @@ function trackLetter() {
     const middle = (low + high) >> 1;
     if (cards[middle].getBoundingClientRect().bottom > line) high = middle; else low = middle + 1;
   }
-  const key = letterOf(state.filtered[low]);
-  if (key !== letters.key) markLetter(key);
+  return low;
 }
 
 function setupLetters() {
@@ -804,46 +865,70 @@ function showMore() {
   cards.forEach((card, i) => state.cards.set(next[i].id, card));
   els.videoContainer.append(...cards);
   cards.forEach((card) => thumbObserver.observe(card));
-  // Observers only report changes, so ask again in case the end is still in view.
-  moreObserver.unobserve(els.sentinel);
-  moreObserver.observe(els.sentinel);
+  watchEnds();
 }
 
-// With "All drives" on but nothing searched for, the page still shows one drive, so add the total.
-function allDrivesTotal() {
-  if (!state.searchAll || state.drives.length < 2 || searchingAll() || state.folder || filters.length || filters.type || state.scanning || state.scanError) return "";
-  const unread = unreadDrives().length;
-  if (unread && !scans.reading.size) return ""; // not asked for yet
-  const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
+// After a jump by letter, the cards before it are added on the way up, without moving what is in view.
+function showEarlier() {
+  if (!state.from) return;
+  const first = els.videoContainer.firstElementChild;
+  const before = first.getBoundingClientRect().top;
+  const start = Math.max(0, state.from - BATCH_SIZE);
+  const videos = state.filtered.slice(start, state.from);
+  state.from = start;
+  const cards = videos.map((video) => buildCard(video));
+  cards.forEach((card, i) => state.cards.set(videos[i].id, card));
+  els.videoContainer.prepend(...cards);
+  const pinned = Math.abs(window.scrollY - letters.scrollY) < 2;
+  window.scrollBy(0, first.getBoundingClientRect().top - before);
+  if (pinned) letters.scrollY = window.scrollY;
+  cards.forEach((card) => thumbObserver.observe(card));
+  watchEnds();
+}
+
+// Observers only report changes, so ask again in case an end is still in view.
+function watchEnds() {
+  for (const end of [els.sentinel, els.topSentinel]) { moreObserver.unobserve(end); moreObserver.observe(end); }
+}
+
+const sumOf = (videos) => videos.reduce((sum, v) => sum + (v.size || 0), 0);
+const totalText = (count, size) => `${plural(count, "video")}, ${fileSize(size)}`;
+
+// What is stored on all drives together, and on the open one, whatever is searched or filtered for.
+function renderTotals() {
   let count = 0;
   let size = 0;
   state.drives.forEach((path) => {
     if (state.drives.some((other) => other !== path && isUnder(path, other))) return; // counted with the other one
     const videos = path === state.path ? state.videos : (scans.done.get(path) || { videos: [] }).videos;
     count += videos.length;
-    videos.forEach((v) => { size += v.size || 0; });
+    size += sumOf(videos);
   });
-  return [`All drives: ${plural(count, "video")}, ${fileSize(size)}`, failed.length && `Could not read ${failed.join(", ")}`,
-    unread && `Still reading ${unread} more ${unread === 1 ? "drive" : "drives"}…`].filter(Boolean).join(". ");
+  const missing = otherDrives().filter((path) => !scans.done.has(path) && !scans.failed.has(path)).length;
+  const checking = state.searchAll ? unreadDrives().length : missing;
+  const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
+  els.allTotal.textContent = [count && totalText(count, size), failed.length && `Without ${failed.join(", ")}, which could not be read`,
+    missing ? `Still reading ${plural(missing, "drive")}…` : checking && `Checking ${plural(checking, "drive")} for changes…`].filter(Boolean).join(". ");
+  els.driveHead.hidden = state.drives.length < 2 || !state.path;
+  els.driveHeading.textContent = `Videos on ${baseName(state.path)}`;
+  els.driveTotal.textContent = state.videos.length ? totalText(state.videos.length, sumOf(state.videos)) : "";
 }
 
+// What the list below shows when it is not everything, and how reading the open drive is going.
 function renderStatus() {
-  const total = state.filtered.reduce((sum, v) => sum + (v.size || 0), 0);
-  let text = state.filtered.length ? `${plural(state.filtered.length, "video")}, ${fileSize(total)}` : "";
-  if (state.scanning) text = text && !searchingAll() ? `${text}. Checking for changes…` : "Looking for videos…";
-  else if (state.scanError) text = state.scanError;
+  renderTotals();
+  const narrowed = searchTerms(els.searchInput.value).length || filters.length || filters.type || (state.folder && !searchingAll());
+  const where = searchingAll() ? "on all drives" : state.folder ? `in ${state.folder}` : state.drives.length > 1 ? `on ${baseName(state.path)}` : "";
+  let text = narrowed && state.filtered.length ? `Showing ${totalText(state.filtered.length, sumOf(state.filtered))} ${where}`.trim() : "";
+  if (state.scanning) text = [text, state.videos.length ? "Checking for changes…" : "Looking for videos…"].filter(Boolean).join(". ");
+  else if (state.scanError) text = [searchingAll() && text, state.scanError].filter(Boolean).join(". ");
   else if (state.scanNote) text = [text, state.scanNote].filter(Boolean).join(". ");
-  if (searchingAll()) {
-    const unread = unreadDrives().length;
-    const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
-    text = [text.replace("…", ""), failed.length && `Could not read ${failed.join(", ")}`,
-      unread && `Still reading ${unread} more ${unread === 1 ? "drive" : "drives"}…`].filter(Boolean).join(". ");
-  }
   if (needsLengths() && !state.scanning) {
     text = [text, filters.length && lengths.unknown && `${plural(lengths.unknown, "video")} left out because the length could not be read`,
       lengths.left && `Reading the length of ${plural(lengths.left, "more video")}…`].filter(Boolean).join(". ");
   }
-  els.scanDetails.textContent = [text, allDrivesTotal()].filter(Boolean).join(". ");
+  els.scanDetails.textContent = text;
+  els.scanDetails.hidden = !text;
   els.scanDetails.classList.toggle("error", Boolean(state.scanError) && !state.scanning);
 }
 
@@ -852,7 +937,7 @@ function renderEmpty() {
   const empty = !state.filtered.length && !state.scanning && !lengths.left && !(all && unreadDrives().length);
   els.emptyState.hidden = !empty;
   if (!empty) return;
-  const filtering = all || state.videos.length > 0;
+  const filtering = state.videos.length > 0 || (all && state.others.size > 0);
   els.emptyTitle.textContent = filtering ? "No matches" : state.scanError ? "Could not open this drive" : state.path ? "No videos on this drive" : "Add a drive to start";
   els.emptyText.textContent = filtering
     ? `Nothing ${all ? "on any drive" : "here"} fits your search and filters.${searchTerms(els.searchInput.value).length ? " Every keyword must match." : ""}`
@@ -1622,7 +1707,7 @@ function applyView() {
 function bindEvents() {
   els.scanBtn.addEventListener("click", refresh);
   els.browseBtn.addEventListener("click", () => void openPicker());
-  els.emptyBtn.addEventListener("click", () => { if (state.videos.length) clearFilters(); else void openPicker(); });
+  els.emptyBtn.addEventListener("click", () => { if (state.videos.length || state.others.size) clearFilters(); else void openPicker(); });
   els.searchInput.addEventListener("input", debounce(() => refilter(), 120));
   setupFilters();
   els.allDrivesBtn.addEventListener("click", () => setSearchAll(!state.searchAll));

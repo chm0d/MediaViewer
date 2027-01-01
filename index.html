@@ -66,7 +66,7 @@
             <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
             <input id="searchInput" type="search" title="Every keyword must match. Separate keywords with +, for example: planet + solar system + earth" placeholder="Search videos" aria-label="Search videos" autocomplete="off" spellcheck="false" />
           </label>
-          <button id="allDrivesBtn" class="btn quiet scope" type="button" aria-pressed="false" title="Search every drive in the list, not just the open one" hidden>All drives</button>
+          <button id="allDrivesBtn" class="btn quiet scope" type="button" aria-pressed="false" title="Show and search the videos on every drive in the list, not just the open one" hidden>All drives</button>
           <div class="tools-row">
             <div id="filterMenu" class="filter-menu">
               <button id="filterBtn" class="btn quiet" type="button" aria-expanded="false" aria-controls="filterPanel">
@@ -133,9 +133,17 @@
 
         <section>
           <header class="section-head">
-            <h2 id="videosHeading">All videos</h2>
-            <p id="scanDetails" class="status" role="status"></p>
+            <div class="total">
+              <h2 id="videosHeading">All videos</h2>
+              <p id="allTotal" class="status" role="status"></p>
+            </div>
+            <div id="driveHead" class="total" hidden>
+              <h3 id="driveHeading"></h3>
+              <p id="driveTotal" class="status"></p>
+            </div>
+            <p id="scanDetails" class="status" role="status" hidden></p>
           </header>
+          <div id="topSentinel" aria-hidden="true"></div>
           <div id="videoContainer" class="grid"></div>
           <div id="sentinel" aria-hidden="true"></div>
           <div id="emptyState" class="empty" hidden>

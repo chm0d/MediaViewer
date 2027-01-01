@@ -316,6 +316,9 @@ async function saveScan(scan, startedAt) {
 
 async function handleSavedScan(res, root) {
   let saved = { videos: null, skipped: [] };
+  // Does not wake a sleeping drive, but shows whether it is there at all.
+  const missing = await fsp.access(safeResolveMediaPath(root)).then(() => false, (error) => error.code === "ENOENT");
+  if (missing) { sendJson(res, 200, { ...saved, missing }); return; }
   try { saved = JSON.parse(await fsp.readFile(path.join(SCAN_CACHE_DIR, scanName(safeResolveMediaPath(root))), "utf8")); } catch { /* never read */ }
   if (saved.videos) await transcode.addKnownInfo(saved.videos);
   sendJson(res, 200, saved);

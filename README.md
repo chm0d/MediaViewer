@@ -11,7 +11,8 @@ A fast, responsive browser-based video dashboard for scanning folders, browsing 
 - Thumbnail generation and lazy image loading
 - Enhance (Off / Light / Strong) in the player: cleans up, upscales to 1080p and sharpens while you watch
 - Each card names its drive and folder; the player shows the full path
-- Search the open drive, or every drive in the list with `All drives` next to the search box; with nothing typed, it adds the total for all drives
+- Totals for all drives together and for the open drive
+- See and search the open drive, or every drive in the list with `All drives` next to the search box
 - Search with several keywords: `planet + solar system + earth` or `planet "solar system" earth` shows only videos that contain every keyword in their name or folders. Part of a word is enough: `eart` finds `Earth`
 - Letter and number index down the right edge: press or slide to jump to the videos starting with it (switches the sort to Name)
 - One `Filters` menu for length (at least 5, 10, 20 or 30 minutes), file type and sorting; missing lengths are read in the background the first time
