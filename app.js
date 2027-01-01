@@ -373,7 +373,7 @@ async function readDrive(path) {
   scans.reading.delete(path);
   if (!state.searchAll) return;
   readOtherDrives();
-  if (searchingAll()) refilter(true);
+  if (searchingAll()) refilter(true); else renderStatus();
 }
 
 // One scan per drive at a time, shared by everything that needs it.
@@ -658,7 +658,7 @@ function renderCards() {
   state.shown = 0;
   state.cards.clear();
   els.videoContainer.replaceChildren();
-  els.videosHeading.textContent = searchingAll() ? "All drives" : state.folder || "All videos";
+  els.videosHeading.textContent = searchingAll() ? "All drives" : state.folder || (state.path ? `All videos on ${baseName(state.path)}` : "All videos");
   renderStatus();
   renderEmpty();
   showMore();
@@ -809,6 +809,24 @@ function showMore() {
   moreObserver.observe(els.sentinel);
 }
 
+// With "All drives" on but nothing searched for, the page still shows one drive, so add the total.
+function allDrivesTotal() {
+  if (!state.searchAll || state.drives.length < 2 || searchingAll() || state.folder || filters.length || filters.type || state.scanning || state.scanError) return "";
+  const unread = unreadDrives().length;
+  if (unread && !scans.reading.size) return ""; // not asked for yet
+  const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
+  let count = 0;
+  let size = 0;
+  state.drives.forEach((path) => {
+    if (state.drives.some((other) => other !== path && isUnder(path, other))) return; // counted with the other one
+    const videos = path === state.path ? state.videos : (scans.done.get(path) || { videos: [] }).videos;
+    count += videos.length;
+    videos.forEach((v) => { size += v.size || 0; });
+  });
+  return [`All drives: ${plural(count, "video")}, ${fileSize(size)}`, failed.length && `Could not read ${failed.join(", ")}`,
+    unread && `Still reading ${unread} more ${unread === 1 ? "drive" : "drives"}…`].filter(Boolean).join(". ");
+}
+
 function renderStatus() {
   const total = state.filtered.reduce((sum, v) => sum + (v.size || 0), 0);
   let text = state.filtered.length ? `${plural(state.filtered.length, "video")}, ${fileSize(total)}` : "";
@@ -825,7 +843,7 @@ function renderStatus() {
     text = [text, filters.length && lengths.unknown && `${plural(lengths.unknown, "video")} left out because the length could not be read`,
       lengths.left && `Reading the length of ${plural(lengths.left, "more video")}…`].filter(Boolean).join(". ");
   }
-  els.scanDetails.textContent = text;
+  els.scanDetails.textContent = [text, allDrivesTotal()].filter(Boolean).join(". ");
   els.scanDetails.classList.toggle("error", Boolean(state.scanError) && !state.scanning);
 }
 

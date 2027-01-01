@@ -61,7 +61,9 @@ const SUPPORTED_EXTENSIONS = new Set([
   "rm",
   "divx",
   "asf",
-  "ogv"
+  "ogv",
+  "f4v",
+  "mp7"
 ]);
 
 const MIME_TYPES = {
@@ -167,14 +169,15 @@ async function sendFile(req, res, filePath) {
   res.end(body);
 }
 
+// Some downloads end in a stray quote mark, as in "film.mp4'".
+const videoType = (fileName) => path.extname(fileName).slice(1).toLowerCase().replace(/['"’”\s]+$/, "");
+
 function isSupportedVideo(fileName) {
-  const ext = path.extname(fileName).slice(1).toLowerCase();
-  return SUPPORTED_EXTENSIONS.has(ext);
+  return SUPPORTED_EXTENSIONS.has(videoType(fileName));
 }
 
 function toMediaType(filePath) {
-  const ext = path.extname(filePath).slice(1).toLowerCase();
-  return MIME_TYPES[ext] || "video/*";
+  return MIME_TYPES[videoType(filePath)] || "video/*";
 }
 
 function safeResolveMediaPath(inputPath) {
@@ -258,8 +261,9 @@ async function scanDirectory(rootInput) {
       return;
     }
     for (const entry of entries) {
-      // Trash, and the "._" companions macOS writes on other systems' drives.
-      if (entry.name.startsWith(".") || entry.name === "$RECYCLE.BIN") continue;
+      // Trash, and the "._" companions macOS writes on other systems' drives. Folders named .cache can hold videos.
+      const hidden = entry.name.startsWith(".") && !(entry.name === ".cache" && entry.isDirectory());
+      if (hidden || entry.name === "$RECYCLE.BIN") continue;
       const abs = path.join(current, entry.name);
       if (entry.isDirectory()) add(() => readFolder(abs, add));
       else if (entry.isFile() && isSupportedVideo(entry.name)) add(() => readVideo(abs, entry.name));
@@ -281,7 +285,7 @@ async function scanDirectory(rootInput) {
       name,
       path: abs,
       folder: folder === "." ? "" : folder,
-      ext: path.extname(name).slice(1).toLowerCase(),
+      ext: videoType(name),
       size: stat.size,
       modified: stat.mtimeMs
     });

@@ -6,12 +6,12 @@ A fast, responsive browser-based video dashboard for scanning folders, browsing 
 
 - Several drives or folders in the sidebar: add, switch between and remove them
 - Folder scan with progress and error counts
-- Plays `mp4`, `mov`, `mkv`, `avi`, `webm`, `m4v`, `flv`, `wmv`, `asf`, `mpg`, `mpeg`, `vob`, `3gp`, `ts`, `m2ts`, `mts`, `rm`, `rmvb`, `divx` and `ogv`, converting live when the browser cannot play the original
+- Plays `mp4`, `mov`, `mkv`, `avi`, `webm`, `m4v`, `flv`, `wmv`, `asf`, `mpg`, `mpeg`, `vob`, `3gp`, `ts`, `m2ts`, `mts`, `rm`, `rmvb`, `divx`, `ogv`, `f4v` and `mp7`, converting live when the browser cannot play the original
 - Metadata extraction: name, path, folder, duration, size, modified date, resolution
 - Thumbnail generation and lazy image loading
 - Enhance (Off / Light / Strong) in the player: cleans up, upscales to 1080p and sharpens while you watch
 - Each card names its drive and folder; the player shows the full path
-- Search the open drive, or every drive in the list with `All drives` next to the search box
+- Search the open drive, or every drive in the list with `All drives` next to the search box; with nothing typed, it adds the total for all drives
 - Search with several keywords: `planet + solar system + earth` or `planet "solar system" earth` shows only videos that contain every keyword in their name or folders. Part of a word is enough: `eart` finds `Earth`
 - Letter and number index down the right edge: press or slide to jump to the videos starting with it (switches the sort to Name)
 - One `Filters` menu for length (at least 5, 10, 20 or 30 minutes), file type and sorting; missing lengths are read in the background the first time
@@ -35,6 +35,7 @@ Notes:
 - The picker opens at `/Volumes`. `MEDIA_ROOT` is the folder that relative paths start from. It does not limit access: any folder the server can read can be browsed.
 - Open it by IP address, `localhost` or a home network name such as `my-mac.local`. Other names are refused, so that websites cannot reach the server through your browser; list your own in `ALLOWED_HOSTS=films.example.com`.
 - FFmpeg and FFprobe must be installed (`brew install ffmpeg`).
+- Hidden files and folders are skipped, except folders named `.cache`.
 - The backend never modifies, moves, copies, or deletes your videos. It only deletes its own cache files.
 - `Clean up` under the drive list deletes thumbnails and details of videos that are gone or not on a listed drive, their watch positions, unused converted pieces, leftovers, and old entries of a `server.log` over 1 MB. If a listed drive cannot be read, thumbnails are left alone.
 
