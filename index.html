@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark" />
+    <title>Reel</title>
+    <link rel="preload" href="./vendor/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.6v14.8a.9.9 0 0 0 1.37.77l12-7.4a.9.9 0 0 0 0-1.54l-12-7.4A.9.9 0 0 0 7 4.6z" fill="currentColor"/></symbol>
+        <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM20 20l-4.8-4.8"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14.3 4L20 15m0 5v-5h-5"/></symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 5h5v4H4zM4 15h5v4H4zM12 7h8M12 17h8"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-drive" viewBox="0 0 24 24"><path d="M6 5h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l3-8ZM3 13h18M17 16h.01"/></symbol>
+        <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+        <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+        <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+        <symbol id="i-pip" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 12h6v4h-6z"/></symbol>
+        <symbol id="i-stats" viewBox="0 0 24 24"><path d="M5 20v-8m7 8V4m7 16v-5"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+      </defs>
+    </svg>
+
+    <a class="skip" href="#library">Skip to videos</a>
+
+    <div class="shell">
+      <aside class="rail">
+        <div class="brand"><svg aria-hidden="true"><use href="#i-play"/></svg><h1>Reel</h1></div>
+
+        <section class="drives" aria-labelledby="drivesHeading">
+          <header class="drives-head">
+            <h2 id="drivesHeading">Drives</h2>
+            <button id="scanBtn" class="icon-btn" type="button" aria-label="Refresh this drive" title="Refresh this drive">
+              <svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>
+            </button>
+          </header>
+          <div id="driveList" class="drive-list"></div>
+          <p id="driveNote" class="drive-note" role="status" hidden><span id="driveNoteText"></span><button id="undoRemoveBtn" class="btn quiet" type="button">Undo</button></p>
+          <button id="browseBtn" class="btn quiet add-drive" type="button" aria-haspopup="dialog">
+            <svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add drive
+          </button>
+          <button id="cleanBtn" class="btn quiet add-drive" type="button" aria-haspopup="dialog">Clean up</button>
+        </section>
+
+        <nav id="folderList" class="folders" aria-label="Folders"></nav>
+      </aside>
+
+      <nav id="letterIndex" class="letters" aria-label="Jump to a letter or number" hidden></nav>
+
+      <main id="library" class="library" tabindex="-1">
+        <div class="tools">
+          <label class="search">
+            <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="searchInput" type="search" title="Every keyword must match. Separate keywords with +, for example: planet + solar system + earth" placeholder="Search videos" aria-label="Search videos" autocomplete="off" spellcheck="false" />
+          </label>
+          <button id="allDrivesBtn" class="btn quiet scope" type="button" aria-pressed="false" title="Search every drive in the list, not just the open one" hidden>All drives</button>
+          <div class="tools-row">
+            <div id="filterMenu" class="filter-menu">
+              <button id="filterBtn" class="btn quiet" type="button" aria-expanded="false" aria-controls="filterPanel">
+                <svg class="i" aria-hidden="true"><use href="#i-filter"/></svg><span id="filterLabel">Filters</span>
+              </button>
+              <form id="filterPanel" class="filter-panel" aria-label="Filters and sorting" hidden>
+                <fieldset>
+                  <legend>At least</legend>
+                  <div class="chips">
+                    <label class="chip"><input type="radio" name="length" value="" checked /><span>Any length</span></label>
+                    <label class="chip"><input type="radio" name="length" value="5" /><span>5 min</span></label>
+                    <label class="chip"><input type="radio" name="length" value="10" /><span>10 min</span></label>
+                    <label class="chip"><input type="radio" name="length" value="20" /><span>20 min</span></label>
+                    <label class="chip"><input type="radio" name="length" value="30" /><span>30 min</span></label>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>File type</legend>
+                  <div id="typeChips" class="chips"></div>
+                </fieldset>
+                <fieldset>
+                  <legend>Sort by</legend>
+                  <div class="chips">
+                    <label class="chip"><input type="radio" name="sort" value="name" checked /><span>Name</span></label>
+                    <label class="chip"><input type="radio" name="sort" value="date" /><span>Newest</span></label>
+                    <label class="chip"><input type="radio" name="sort" value="date-asc" /><span>Oldest</span></label>
+                    <label class="chip"><input type="radio" name="sort" value="size" /><span>Largest</span></label>
+                    <label class="chip"><input type="radio" name="sort" value="duration" /><span>Longest</span></label>
+                  </div>
+                </fieldset>
+                <footer>
+                  <button id="filterResetBtn" class="btn quiet" type="button">Reset</button>
+                  <button class="btn primary" type="submit">Done</button>
+                </footer>
+              </form>
+            </div>
+            <div class="switch" role="group" aria-label="Layout">
+              <button id="gridViewBtn" type="button" aria-pressed="true" aria-label="Grid" title="Grid"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg></button>
+              <button id="listViewBtn" type="button" aria-pressed="false" aria-label="List" title="List"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <section class="notice" id="permBanner" hidden role="alert">
+          <svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>
+          <div>
+            <strong>macOS is blocking access to <span id="permPath">this folder</span></strong>
+            <p>On the Mac, open System Settings, Privacy &amp; Security, Full Disk Access and turn on the app that runs the server. Then restart the server.</p>
+          </div>
+          <div class="notice-actions">
+            <button class="btn" id="permRetryBtn" type="button">Try again</button>
+            <button class="btn quiet" id="permDismissBtn" type="button">Dismiss</button>
+          </div>
+        </section>
+
+        <section id="continueSection" hidden>
+          <header class="section-head">
+            <h2>Continue watching</h2>
+            <button id="clearContinueBtn" class="btn quiet" type="button">Clear</button>
+            <p id="continueNote" class="status" role="status"></p>
+          </header>
+          <div id="continueRow" class="shelf"></div>
+        </section>
+
+        <section>
+          <header class="section-head">
+            <h2 id="videosHeading">All videos</h2>
+            <p id="scanDetails" class="status" role="status"></p>
+          </header>
+          <div id="videoContainer" class="grid"></div>
+          <div id="sentinel" aria-hidden="true"></div>
+          <div id="emptyState" class="empty" hidden>
+            <h2 id="emptyTitle"></h2>
+            <p id="emptyText"></p>
+            <button id="emptyBtn" class="btn primary" type="button"></button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="browseModal" class="sheet" aria-labelledby="browseModalTitle">
+      <header class="sheet-head">
+        <h2 id="browseModalTitle">Add a drive or folder</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div id="pickerQuicklinks" class="quick"></div>
+      <form id="pickerPathForm" class="path-form" autocomplete="off">
+        <button id="pickerUpBtn" class="icon-btn" type="button" aria-label="Up one folder" title="Up one folder"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+        <input id="pickerPathInput" type="text" aria-label="Folder path" spellcheck="false" autocapitalize="off" autocorrect="off" />
+        <button class="btn quiet" type="submit">Go</button>
+      </form>
+      <div id="pickerList" class="picker-list"></div>
+      <footer class="sheet-foot">
+        <button id="pickerOpenBtn" class="btn primary" type="button">Add this folder</button>
+      </footer>
+    </dialog>
+
+    <dialog id="cleanModal" class="sheet small" aria-labelledby="cleanTitle">
+      <header class="sheet-head">
+        <h2 id="cleanTitle">Clean up</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="sheet-body">
+        <p>Deletes what Reel no longer needs:</p>
+        <ul>
+          <li>thumbnails and details of videos that are gone or not on a drive in your list</li>
+          <li>watch positions for those videos</li>
+          <li>temporary and converted files, and old log entries</li>
+        </ul>
+        <p>Your videos are never touched. If another device lists other drives, their thumbnails are made again when needed.</p>
+        <p id="cleanResult" role="status"></p>
+      </div>
+      <footer class="sheet-foot"><button id="cleanRunBtn" class="btn primary" type="button">Clean up now</button></footer>
+    </dialog>
+
+    <dialog id="playerModal" class="cinema" aria-labelledby="currentTitle">
+      <header class="cinema-head">
+        <button id="closePlayerBtn" class="icon-btn" type="button" aria-label="Close player"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <div class="cinema-title">
+          <h2 id="currentTitle" tabindex="-1" autofocus></h2>
+          <p id="currentInfo"></p>
+          <p id="currentPath"></p>
+        </div>
+      </header>
+
+      <div id="stage" class="stage">
+        <video id="player" controls controlslist="nofullscreen" playsinline preload="metadata"></video>
+        <div id="stageMsg" class="stage-msg" role="status" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <p id="stageText"></p>
+          <button id="retryBtn" class="btn primary" type="button">Try again</button>
+        </div>
+        <aside id="diagOverlay" class="diag" hidden>
+          <dl>
+            <dt>Source</dt><dd id="diagSource">–</dd>
+            <dt>State</dt><dd id="diagState">–</dd>
+            <dt>Time</dt><dd id="diagTime">–</dd>
+            <dt>Loaded ahead</dt><dd id="diagBuffer">–</dd>
+            <dt>Picture</dt><dd id="diagRes">–</dd>
+            <dt>Frames</dt><dd id="diagFrames">–</dd>
+            <dt>Interruptions</dt><dd id="diagStalls">0</dd>
+          </dl>
+          <div id="diagLog" class="diag-log"></div>
+        </aside>
+      </div>
+
+      <footer class="cinema-foot">
+        <div class="cinema-nav">
+          <button class="btn quiet" id="prevBtn" type="button" title="Previous video (P)"><svg class="i" aria-hidden="true"><use href="#i-prev"/></svg>Previous</button>
+          <button class="btn quiet" id="nextBtn" type="button" title="Next video (N)">Next<svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <div class="cinema-tools">
+          <select id="enhanceSelect" aria-label="Enhance picture" title="Clean up, upscale and sharpen the picture">
+            <option value="" selected>Enhance: Off</option>
+            <option value="light">Enhance: Light</option>
+            <option value="strong">Enhance: Strong</option>
+          </select>
+          <select id="speedSelect" aria-label="Playback speed">
+            <option value="0.5">0.5× speed</option>
+            <option value="0.75">0.75× speed</option>
+            <option value="1" selected>1× speed</option>
+            <option value="1.25">1.25× speed</option>
+            <option value="1.5">1.5× speed</option>
+            <option value="2">2× speed</option>
+          </select>
+          <button class="icon-btn" id="diagBtn" type="button" aria-pressed="false" aria-label="Playback details" title="Playback details (D)"><svg class="i" aria-hidden="true"><use href="#i-stats"/></svg></button>
+          <button class="icon-btn" id="pipBtn" type="button" aria-label="Picture in picture" title="Picture in picture"><svg class="i" aria-hidden="true"><use href="#i-pip"/></svg></button>
+          <button class="icon-btn" id="fullscreenBtn" type="button" aria-label="Full screen" title="Full screen (F)"><svg class="i" aria-hidden="true"><use href="#i-full"/></svg></button>
+        </div>
+      </footer>
+    </dialog>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

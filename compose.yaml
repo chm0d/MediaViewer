@@ -1,0 +1,33 @@
+# Start or update:  docker compose up -d --build
+# Stop:             docker compose down
+# Settings can go in a file named .env next to this one, for example PORT=3001.
+name: velocity
+services:
+  velocity:
+    build: .
+    image: velocity:latest
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      # Your drives, read-only. Only what is listed here can be browsed.
+      # Keep the right-hand side under /Volumes, where the folder picker opens.
+      - type: bind
+        source: ${MEDIA_DIR:-/Volumes}
+        target: /Volumes
+        read_only: true
+        bind: { create_host_path: false }
+      - data:/data                 # thumbnails and video details
+      - conversions:/conversions   # temporary pieces while watching
+    environment:
+      MAX_CONVERSIONS: ${MAX_CONVERSIONS:-3}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}   # only needed to open it by a public name
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: { max-size: 5m, max-file: "3" }
+volumes:
+  data:
+  conversions:
