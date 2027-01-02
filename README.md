@@ -17,7 +17,7 @@ A fast, responsive browser-based video dashboard for scanning folders, browsing 
 - See and search the open drive, or every drive in the list with `All drives` next to the search box
 - Search with several keywords: `planet + solar system + earth` or `planet "solar system" earth` shows only videos that contain every keyword in their name or folders. Part of a word is enough: `eart` finds `Earth`
 - Letter and number index down the right edge: press or slide to jump to the videos starting with it (switches the sort to Name)
-- One `Filters` menu for length (at least 5, 10, 20 or 30 minutes), file type and sorting; missing lengths are read in the background the first time
+- One `Filters` menu for length (at least 5, 10, 20 or 30 minutes), file type, hiding duplicates (keeps one of each on the `Duplicates` page) and sorting; missing lengths are read in the background the first time
 - Grid/list view
 - Resume playback from last position; `Clear` next to Continue watching forgets the positions for that drive, with a 10-second undo
 - Keyboard shortcuts for playback/navigation

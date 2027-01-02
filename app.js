@@ -27,6 +27,7 @@ const state = {
   others: new Map(), // videos found on the drives that are not open
   searchAll: loadJSON(ALL_DRIVES_KEY, false) === true,
   filtered: [],
+  hiddenCopies: 0,
   from: 0, // the cards on the page are for filtered[from] up to filtered[shown]
   shown: 0,
   cards: new Map(), // the cards in the main list, by video
@@ -49,7 +50,7 @@ const removal = { current: null, timerId: 0 }; // for undoing the removal of a d
 const cleared = { positions: null, path: "", timerId: 0 }; // for undoing "Clear"
 const scans = { token: 0, running: new Map(), done: new Map(), waiting: [], reading: new Set(), failed: new Set() }; // results by drive, so switching back is instant
 const thumbQueue = { waiting: [], loading: new Set(), paused: false };
-const filters = { length: "", type: "", sort: "name" }; // length: at least this many minutes
+const filters = { length: "", type: "", copies: "", sort: "name" }; // length: at least this many minutes
 const lengths = { token: 0, waiting: [], left: 0, reading: 0, unknown: 0, wanted: "", failed: new Set(), timerId: 0 }; // for the length filter
 const diag = { interruptions: 0, timerId: 0 };
 
@@ -818,7 +819,7 @@ function renderFormats() {
 // Shows the choices in the panel, and the ones that hide videos on the button.
 function renderFilters() {
   els.filterPanel.querySelectorAll("input").forEach((input) => { input.checked = filters[input.name] === input.value; });
-  const active = [filters.length && `${filters.length}+ min`, filters.type.toUpperCase()].filter(Boolean);
+  const active = [filters.length && `${filters.length}+ min`, filters.type.toUpperCase(), filters.copies && "No duplicates"].filter(Boolean);
   els.filterLabel.textContent = active.join(", ") || "Filters";
   els.filterBtn.classList.toggle("on", active.length > 0);
   els.filterBtn.setAttribute("aria-label", active.length ? `Filters: ${active.join(", ")}` : "Filters");
@@ -835,7 +836,7 @@ function setupFilters() {
   els.filterBtn.addEventListener("click", () => openFilters(els.filterPanel.hidden));
   els.filterPanel.addEventListener("change", (event) => { filters[event.target.name] = event.target.value; refilter(); });
   els.filterPanel.addEventListener("submit", (event) => { event.preventDefault(); openFilters(false); });
-  els.filterResetBtn.addEventListener("click", () => { Object.assign(filters, { length: "", type: "", sort: "name" }); refilter(); });
+  els.filterResetBtn.addEventListener("click", () => { Object.assign(filters, { length: "", type: "", copies: "", sort: "name" }); refilter(); });
   document.addEventListener("pointerdown", (event) => {
     if (!els.filterPanel.hidden && !els.filterMenu.contains(event.target)) openFilters(false);
   });
@@ -848,13 +849,28 @@ function applyFilters() {
   const patterns = searchTerms(els.searchInput.value).map(termPattern);
   const all = searchingAll();
   const format = filters.type;
-  const candidates = searchPool().filter((video) => {
+  const matches = searchPool().filter((video) => {
     if (!all && state.folder && topFolder(video) !== state.folder) return false;
     if (format && video.ext !== format) return false;
     return patterns.every((pattern) => pattern.test(searchText(video)));
   });
+  // Only compared with what would be shown, so a video never disappears because of a copy elsewhere.
+  const candidates = filters.copies ? withoutCopies(matches) : matches;
+  state.hiddenCopies = matches.length - candidates.length;
   state.filtered = candidates.filter(fitsLength); // the pool is in order already
   readLengths(needsLengths() ? candidates.filter((v) => !v.duration) : []);
+}
+
+// Keeps one of each group that the Duplicates page lists as sure.
+function withoutCopies(videos) {
+  // Best to keep: one that was watched, then one on the open drive, then one whose length is known.
+  const worth = (v) => (state.positions[v.id] ? 4 : 0) + (state.byId.has(v.id) ? 2 : 0) + (v.duration ? 1 : 0);
+  const hidden = new Set();
+  for (const group of findDuplicates(videos).sure) {
+    const keep = group.reduce((best, v) => (worth(v) > worth(best) ? v : best));
+    group.forEach((v) => { if (v !== keep) hidden.add(v); });
+  }
+  return hidden.size ? videos.filter((v) => !hidden.has(v)) : videos;
 }
 
 function sortOrder() {
@@ -1193,9 +1209,10 @@ function renderTotals() {
 // What the list below shows when it is not everything, and how reading the open drive is going.
 function renderStatus() {
   renderTotals();
-  const narrowed = searchTerms(els.searchInput.value).length || filters.length || filters.type || (state.folder && !searchingAll());
+  const narrowed = searchTerms(els.searchInput.value).length || filters.length || filters.type || filters.copies || (state.folder && !searchingAll());
   const where = searchingAll() ? "on all drives" : state.folder ? `in ${state.folder}` : state.drives.length > 1 ? `on ${baseName(state.path)}` : "";
   let text = narrowed && state.filtered.length ? `Showing ${totalText(state.filtered.length, sumOf(state.filtered))} ${where}`.trim() : "";
+  if (state.hiddenCopies) text = [text, `${plural(state.hiddenCopies, "duplicate")} hidden`].filter(Boolean).join(". ");
   if (state.scanning) text = [text, state.videos.length ? "Checking for changes…" : "Looking for videos…"].filter(Boolean).join(". ");
   else if (state.scanError) text = [searchingAll() && text, state.scanError].filter(Boolean).join(". ");
   else if (state.scanNote) text = [text, state.scanNote].filter(Boolean).join(". ");
@@ -1226,6 +1243,7 @@ function clearFilters() {
   els.searchInput.value = "";
   filters.type = "";
   filters.length = "";
+  filters.copies = "";
   state.folder = "";
   render();
 }
