@@ -6,7 +6,7 @@ RUN apk add --no-cache ffmpeg \
   && mkdir -p /data/.cache /conversions && chown -R node:node /data /conversions
 
 WORKDIR /app
-COPY server.js transcode.js cleanup.js index.html app.js styles.css ./
+COPY server.js transcode.js cleanup.js storage.js index.html app.js styles.css ./
 COPY vendor ./vendor
 
 ENV NODE_ENV=production IN_CONTAINER=1 HOST=0.0.0.0 PORT=3000 MEDIA_ROOT=/Volumes HOME=/data TMPDIR=/conversions

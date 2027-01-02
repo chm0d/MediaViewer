@@ -3,6 +3,7 @@
 !server.js
 !transcode.js
 !cleanup.js
+!storage.js
 !index.html
 !app.js
 !styles.css

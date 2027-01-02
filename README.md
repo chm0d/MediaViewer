@@ -11,6 +11,7 @@ A fast, responsive browser-based video dashboard for scanning folders, browsing 
 - Thumbnail generation and lazy image loading
 - Enhance (Off / Light / Strong) in the player: cleans up, upscales to 1080p and sharpens while you watch
 - Each card names its drive and folder; the player shows the full path
+- `Storage` tab: free space on every connected drive, how it is connected and formatted, and how many of your videos it holds
 - Totals for all drives together and for the open drive
 - See and search the open drive, or every drive in the list with `All drives` next to the search box
 - Search with several keywords: `planet + solar system + earth` or `planet "solar system" earth` shows only videos that contain every keyword in their name or folders. Part of a word is enough: `eart` finds `Earth`
@@ -85,6 +86,7 @@ What is different in a container:
 - `GET /api/thumb?path=...` returns an FFmpeg thumbnail, or a placeholder if one cannot be made.
 
 - `POST /api/cleanup` deletes the app's own cache files (`~/.cache/velocity-thumbs`, `~/.cache/velocity-info`, `~/.cache/velocity-scans`, converted pieces); see `cleanup.js`.
+- `GET /api/storage` lists the connected drives with their size and free space. `?details=1` also waits for how each is connected.
 - `GET /api/info?path=...` returns length, size and codecs, and whether a browser can play the file as it is.
 - `GET /api/hls/<viewer id>/index.m3u8?path=...` plays the file converted to H.264/AAC (up to 1080p). `/stop` ends the conversion.
 

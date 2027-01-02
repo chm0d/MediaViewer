@@ -68,6 +68,7 @@ function bootstrap() {
   if (state.path && state.videos.length) scans.done.set(state.path, { videos: state.videos, note: "" });
   applyView();
   render();
+  showPage();
   moreObserver.observe(els.sentinel);
   if (state.path) void scanFromServer(state.path); // the stored list is only what was there last time
   void loadSavedLists();
@@ -448,7 +449,7 @@ function gatherVideos() {
 // keepPlace: more results arrived by themselves, so do not throw the reader back to the first batch.
 function refilter(keepPlace = false) {
   const shown = keepPlace ? state.shown : 0;
-  const reading = keepPlace && state.from ? state.filtered[state.from + firstInView()] : null; // after a jump by letter
+  const reading = keepPlace && state.from && !pages.storage ? state.filtered[state.from + firstInView()] : null; // after a jump by letter
   const top = reading && els.videoContainer.children[firstInView()].getBoundingClientRect().top;
   if (searchingAll()) readOtherDrives();
   markFolders();
@@ -458,6 +459,111 @@ function refilter(keepPlace = false) {
   const at = reading ? state.filtered.findIndex((v) => v.id === reading.id) : -1;
   if (at >= 0) showAt(at, top);
   else if (!reading) while (state.shown < Math.min(shown, state.filtered.length)) showMore();
+}
+
+/* -------------------- Storage -------------------- */
+
+const pages = { storage: false, scrollY: 0, token: 0 };
+
+// The address ends in #storage on that page, so Back and reloading work.
+function showPage() {
+  const storage = location.hash === "#storage";
+  if (storage === pages.storage) return;
+  if (storage) pages.scrollY = window.scrollY;
+  pages.storage = storage;
+  document.body.classList.toggle("on-storage", storage);
+  els.library.hidden = storage;
+  els.storageView.hidden = !storage;
+  els.letterIndex.style.visibility = storage ? "hidden" : "";
+  (storage ? els.storageTab : els.videosTab).setAttribute("aria-current", "page");
+  (storage ? els.videosTab : els.storageTab).removeAttribute("aria-current");
+  window.scrollTo(0, storage ? 0 : pages.scrollY);
+  if (storage) void loadStorage();
+}
+
+const showVideos = () => { if (pages.storage) { location.hash = "#videos"; showPage(); } };
+
+// Free space shows at once; how the drives are connected can take longer.
+async function loadStorage() {
+  const token = ++pages.token;
+  els.storageRefreshBtn.disabled = true;
+  els.storageTotal.classList.remove("error");
+  if (!els.storageDrives.children.length) els.storageTotal.textContent = "Looking at your drives…";
+  try {
+    const first = await apiGet("storage");
+    if (token !== pages.token) return;
+    renderStorage(first);
+    if (!first.complete) {
+      const full = await apiGet("storage", { details: 1 });
+      if (token === pages.token) renderStorage(full);
+    }
+  } catch (error) {
+    if (token !== pages.token) return;
+    els.storageTotal.textContent = error.status === 404 ? "Restart the server once to turn this on." : error.message;
+    els.storageTotal.classList.add("error");
+  }
+  if (token === pages.token) els.storageRefreshBtn.disabled = false;
+}
+
+function renderStorage({ drives, total, free, complete }) {
+  els.storageTotal.textContent = `${capacity(free)} available of ${capacity(total)} in total`;
+  els.storageDrives.replaceChildren(...drives.filter((d) => !d.diskImage).map((d) => diskCard(d, complete)));
+  els.storageImageList.replaceChildren(...drives.filter((d) => d.diskImage).map((d) => diskCard(d, complete)));
+  els.storageImages.hidden = !els.storageImageList.children.length;
+}
+
+function diskCard(drive, complete) {
+  const card = make("article", drive.low ? "disk low" : "disk");
+  const head = make("header");
+  head.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-drive"/></svg>';
+  head.append(make("h3", "", drive.name));
+  if (drive.readOnly && !drive.diskImage) head.append(make("span", "mark", "Read-only"));
+  card.append(head);
+
+  const space = make("p", "disk-free");
+  card.append(space);
+  const used = drive.total - drive.free;
+  const percent = drive.total ? Math.round((100 * used) / drive.total) : 0;
+  if (drive.answered) {
+    space.append(make("b", "", capacity(drive.free)), ` available of ${capacity(drive.total)}`);
+    const bar = make("progress", "", `${percent}%`);
+    bar.max = 100;
+    bar.value = percent;
+    bar.setAttribute("aria-label", `${drive.name} used`);
+    card.append(bar);
+  } else space.textContent = "This drive is not responding.";
+
+  const facts = make("dl");
+  const fact = (name, value) => { if (value) facts.append(make("dt", "", name), make("dd", "", value)); };
+  fact("Used", drive.answered && `${capacity(used)} (${percent}%)`);
+  fact("Videos", videosOn(drive.path));
+  fact("Connection", drive.connection || (!complete && "Checking…"));
+  fact("Format", `${drive.format}${drive.encrypted ? ", encrypted" : ""}`);
+  fact("Health", drive.health);
+  fact("Shares space with", drive.sharesWith.join(", "));
+  fact("Location", drive.path);
+  fact("Device", drive.device);
+  card.append(facts);
+  return card;
+}
+
+// The videos found in the listed drives and folders that are on this drive.
+function videosOn(mount) {
+  const on = (path) => path === mount || (mount === "/" ? !path.startsWith("/Volumes/") : isUnder(path, mount));
+  const listed = outermostDrives().filter((path) => on(path) && (path === state.path || scans.done.has(path)));
+  if (!listed.length) return "";
+  const lists = listed.map(videosIn);
+  return `${lists.reduce((sum, videos) => sum + videos.length, 0).toLocaleString()} (${capacity(lists.reduce((sum, videos) => sum + sumOf(videos), 0))})`;
+}
+
+// Like the label on a drive, and Finder.
+function capacity(bytes) {
+  let value = bytes;
+  for (const unit of ["B", "KB", "MB", "GB"]) {
+    if (value < 999.5) return `${Math.round(value)} ${unit}`;
+    value /= 1000;
+  }
+  return `${value.toFixed(2)} TB`;
 }
 
 /* -------------------- Rendering -------------------- */
@@ -486,6 +592,7 @@ function renderDrives() {
     text.append(make("b", "", baseName(path)), make("small", "", path));
     open.append(text);
     open.addEventListener("click", () => {
+      showVideos();
       if (searchingAll()) setSearchAll(false); // picking one drive narrows the search to it
       if (path !== state.path) selectDrive(path);
     });
@@ -521,6 +628,7 @@ function renderFolders() {
     btn.dataset.folder = name;
     btn.append(make("span", "", name || "All folders"), make("span", "", count.toLocaleString()));
     btn.addEventListener("click", () => {
+      showVideos();
       state.folder = name;
       if (searchingAll()) setSearchAll(false); // picking a folder narrows the search to it
       else refilter();
@@ -805,6 +913,7 @@ function markLetter(key) {
 // because that video may be further along its row, or too near the end to reach the top.
 function trackLetter() {
   letters.frame = 0;
+  if (pages.storage) return;
   if (Math.abs(window.scrollY - letters.scrollY) < 2) return;
   letters.scrollY = -1;
   if (filters.sort !== "name" || !els.videoContainer.children.length) { markLetter(""); return; }
@@ -894,14 +1003,17 @@ function watchEnds() {
 const sumOf = (videos) => videos.reduce((sum, v) => sum + (v.size || 0), 0);
 const totalText = (count, size) => `${plural(count, "video")}, ${fileSize(size)}`;
 
+// A folder inside another one on the list is counted with that one.
+const outermostDrives = () => state.drives.filter((path) => !state.drives.some((other) => other !== path && isUnder(path, other)));
+const videosIn = (path) => (path === state.path ? state.videos : (scans.done.get(path) || { videos: [] }).videos);
+
 // What is stored on all drives together and, while only that one is listed, on the open drive. Searches
 // and filters make no difference here.
 function renderTotals() {
   let count = 0;
   let size = 0;
-  state.drives.forEach((path) => {
-    if (state.drives.some((other) => other !== path && isUnder(path, other))) return; // counted with the other one
-    const videos = path === state.path ? state.videos : (scans.done.get(path) || { videos: [] }).videos;
+  outermostDrives().forEach((path) => {
+    const videos = videosIn(path);
     count += videos.length;
     size += sumOf(videos);
   });
@@ -1715,6 +1827,8 @@ function bindEvents() {
   els.gridViewBtn.addEventListener("click", () => setView("grid"));
   els.listViewBtn.addEventListener("click", () => setView("list"));
   els.undoRemoveBtn.addEventListener("click", undoRemoval);
+  window.addEventListener("hashchange", showPage);
+  els.storageRefreshBtn.addEventListener("click", () => void loadStorage());
   els.cleanBtn.addEventListener("click", () => { els.cleanResult.textContent = ""; els.cleanModal.showModal(); });
   els.cleanRunBtn.addEventListener("click", () => void cleanUp());
   els.cleanModal.addEventListener("click", (event) => {
@@ -1778,7 +1892,7 @@ function onKey(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   const typing = event.target.matches("input, select");
   if (!els.playerModal.open) {
-    if (event.key === "/" && !typing && !document.querySelector("dialog[open]")) { event.preventDefault(); els.searchInput.focus(); }
+    if (event.key === "/" && !typing && !document.querySelector("dialog[open]")) { event.preventDefault(); showVideos(); els.searchInput.focus(); }
     return;
   }
   if (typing) return;

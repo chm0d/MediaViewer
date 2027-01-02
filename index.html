@@ -40,6 +40,11 @@
       <aside class="rail">
         <div class="brand"><svg aria-hidden="true"><use href="#i-play"/></svg><h1>MediaViewer</h1></div>
 
+        <nav class="tabs" aria-label="Pages">
+          <a id="videosTab" href="#videos" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Videos</a>
+          <a id="storageTab" href="#storage"><svg class="i" aria-hidden="true"><use href="#i-drive"/></svg>Storage</a>
+        </nav>
+
         <section class="drives" aria-labelledby="drivesHeading">
           <header class="drives-head">
             <h2 id="drivesHeading">Drives</h2>
@@ -152,6 +157,23 @@
             <button id="emptyBtn" class="btn primary" type="button"></button>
           </div>
         </section>
+      </main>
+
+      <main id="storageView" class="library storage" tabindex="-1" hidden>
+        <header class="section-head">
+          <h2>Storage</h2>
+          <p id="storageTotal" class="status" role="status"></p>
+          <button id="storageRefreshBtn" class="btn quiet" type="button">Refresh</button>
+        </header>
+        <div id="storageDrives" class="disks"></div>
+        <section id="storageImages" hidden>
+          <header class="section-head">
+            <h2>Disk images</h2>
+            <p class="status">Opened files such as installers, not real drives</p>
+          </header>
+          <div id="storageImageList" class="disks"></div>
+        </section>
+        <p class="status storage-note">Sizes are in units of 1000, as in Finder.</p>
       </main>
     </div>
 

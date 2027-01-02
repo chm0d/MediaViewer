@@ -15,6 +15,7 @@ const net = require("net");
 const { URL } = require("url");
 const transcode = require("./transcode");
 const createCleanup = require("./cleanup");
+const storage = require("./storage");
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -800,6 +801,11 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/stream") {
     await handleStream(req, res, url.searchParams);
+    return;
+  }
+
+  if (url.pathname === "/api/storage") {
+    sendJson(res, 200, await storage.listDrives(url.searchParams.has("details")));
     return;
   }
 
