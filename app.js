@@ -48,7 +48,7 @@ const state = {
 const playback = { token: 0, mode: "", resumeAt: 0, lastSavedAt: 0, viewerId: "", hls: null, retried: false };
 const removal = { current: null, timerId: 0 }; // for undoing the removal of a drive
 const cleared = { positions: null, path: "", timerId: 0 }; // for undoing "Clear"
-const scans = { token: 0, running: new Map(), done: new Map(), waiting: [], reading: new Set(), failed: new Set() }; // results by drive, so switching back is instant
+const scans = { token: 0, running: new Map(), done: new Map(), waiting: [], reading: new Set(), wanted: new Set(), failed: new Set() }; // results by drive, so switching back is instant
 const thumbQueue = { waiting: [], loading: new Set(), paused: false };
 const filters = { length: "", type: "", copies: "", sort: "name" }; // length: at least this many minutes
 const lengths = { token: 0, waiting: [], left: 0, reading: 0, unknown: 0, wanted: "", failed: new Set(), timerId: 0 }; // for the length filter
@@ -115,10 +115,10 @@ function saveLibrary() {
 
 async function scanFromServer(rootPath) {
   const token = ++scans.token;
+  scans.wanted.delete(rootPath);
   let unchanged = false;
   state.scanning = true;
   state.scanError = "";
-  document.body.classList.add("is-scanning");
   render();
   // A slow drive can take half a minute, so show what was on it last time meanwhile.
   let early = false;
@@ -176,7 +176,6 @@ function addDetails(videos, from) {
 
 function stopScanning() {
   state.scanning = false;
-  document.body.classList.remove("is-scanning");
 }
 
 /* -------------------- Drives -------------------- */
@@ -225,6 +224,7 @@ function removeDrive(path) {
   saveJSON(DRIVES_KEY, state.drives);
   scans.done.delete(path);
   scans.failed.delete(path);
+  scans.wanted.delete(path);
   scans.waiting = scans.waiting.filter((p) => p !== path);
   if (open) selectDrive(state.drives[Math.min(index, state.drives.length - 1)] || "");
   else { renderDrives(); if (state.searchAll) refilter(true); else renderStatus(); }
@@ -371,14 +371,16 @@ async function loadSavedLists() {
 }
 
 // Reads the drives that have not been opened yet, a couple at a time. While only one drive is shown,
-// the lists from last time will do.
+// the lists from last time will do, except for drives that were asked for with a refresh button.
 function readOtherDrives() {
-  scans.waiting = unreadDrives().filter((path) => !scans.reading.has(path) && (searchingAll() || !scans.done.has(path)));
+  scans.waiting = unreadDrives().filter((path) => !scans.reading.has(path) && (searchingAll() || scans.wanted.has(path) || !scans.done.has(path)));
   while (scans.reading.size < MAX_BACKGROUND_SCANS && scans.waiting.length) void readDrive(scans.waiting.shift());
+  renderBusy();
 }
 
 async function readDrive(path) {
   scans.reading.add(path);
+  scans.wanted.delete(path);
   let changed = true;
   try {
     const fresh = sharedScan(path);
@@ -417,14 +419,26 @@ function skippedNote(payload) {
   return skipped ? `${skipped} ${skipped === 1 ? "folder" : "folders"} could not be read` : "";
 }
 
-function refresh() {
+// Reads these drives again, whether or not their videos are on the page.
+function refresh(paths) {
   lengths.failed.clear();
-  if (searchingAll()) {
-    scans.failed.clear();
-    otherDrives().forEach((path) => { if (scans.done.has(path)) scans.done.get(path).early = true; });
-    readOtherDrives();
-  }
-  void scanFromServer(state.path);
+  paths.filter((path) => path !== state.path && !isBusy(path)).forEach((path) => {
+    scans.failed.delete(path);
+    scans.wanted.add(path);
+    if (scans.done.has(path)) scans.done.get(path).early = true;
+  });
+  readOtherDrives();
+  if (state.path && paths.includes(state.path) && !state.scanning) void scanFromServer(state.path);
+  else renderStatus();
+}
+
+const isBusy = (path) => (path === state.path ? state.scanning : scans.reading.has(path) || scans.wanted.has(path));
+
+// Turns the refresh signs of the drives being read, without rebuilding the list.
+function renderBusy() {
+  [...els.driveList.children].forEach((row) => row.classList.toggle("busy", isBusy(row.dataset.path)));
+  els.scanBtn.classList.toggle("busy", state.drives.some(isBusy));
+  els.scanBtn.disabled = !state.drives.length || state.drives.every(isBusy);
 }
 
 // Everything the current search looks through, in the chosen order. Drives can overlap, so each video is
@@ -732,11 +746,13 @@ function render() {
 
 function renderDrives() {
   if (pages.current === "storage") renderStorage(); // the list decides what shows there
-  const hadFocus = els.driveList.contains(document.activeElement);
+  const focused = els.driveList.contains(document.activeElement) ? document.activeElement : null;
+  const focusedAt = focused && { path: focused.parentElement.dataset.path, button: [...focused.parentElement.children].indexOf(focused) };
   els.driveList.hidden = !state.drives.length;
   els.driveList.replaceChildren(...state.drives.map((path) => {
     const active = path === state.path;
     const row = make("div", active ? "drive active" : "drive");
+    row.dataset.path = path;
     const open = make("button", "drive-btn");
     open.type = "button";
     open.title = path;
@@ -751,20 +767,30 @@ function renderDrives() {
       if (path !== state.path) selectDrive(path);
     });
 
+    const reread = make("button", "icon-btn drive-refresh");
+    reread.type = "button";
+    reread.title = `Refresh ${baseName(path)}`;
+    reread.setAttribute("aria-label", reread.title);
+    reread.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>';
+    reread.addEventListener("click", () => refresh([path]));
+
     const remove = make("button", "icon-btn drive-remove");
     remove.type = "button";
     remove.title = "Remove from this list (files are kept)";
     remove.setAttribute("aria-label", `Remove ${baseName(path)} from this list`);
     remove.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-close"/></svg>';
     remove.addEventListener("click", () => removeDrive(path));
-    row.append(open, remove);
+    row.append(open, reread, remove);
     return row;
   }));
-  if (hadFocus) (els.driveList.querySelector(".active .drive-btn") || els.browseBtn).focus();
+  if (focusedAt) {
+    const row = [...els.driveList.children].find((r) => r.dataset.path === focusedAt.path);
+    (row ? row.children[focusedAt.button] : els.driveList.querySelector(".active .drive-btn") || els.browseBtn).focus();
+  }
   els.allDrivesBtn.hidden = state.drives.length < 2;
   els.allDrivesBtn.setAttribute("aria-pressed", String(state.searchAll));
   els.searchInput.placeholder = state.searchAll && state.drives.length > 1 ? "Search all drives" : "Search this drive";
-  els.scanBtn.disabled = !state.path || state.scanning;
+  renderBusy();
 }
 
 const topFolder = (video) => video.folder.split("/")[0];
@@ -1181,7 +1207,7 @@ const videosIn = (path) => (path === state.path ? state.videos : (scans.done.get
 // Which drives the numbers do not cover yet.
 function readingNote() {
   const missing = otherDrives().filter((path) => !scans.done.has(path) && !scans.failed.has(path)).length;
-  const checking = state.searchAll ? unreadDrives().length : missing;
+  const checking = state.searchAll ? unreadDrives().length : otherDrives().filter(isBusy).length;
   const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
   return [failed.length && `Without ${failed.join(", ")}, which could not be read`,
     missing ? `Still reading ${plural(missing, "drive")}…` : checking && `Checking ${plural(checking, "drive")} for changes…`].filter(Boolean).join(". ");
@@ -1201,6 +1227,7 @@ function renderTotals() {
   els.railTotal.hidden = !count;
   els.railTotalText.textContent = totalText(count, size);
   if (pages.current === "duplicates") renderDuplicates();
+  if (pages.current === "storage") renderStorage(); // shows how many videos each drive holds
   els.driveHead.hidden = searchingAll() || state.drives.length < 2 || !state.path;
   els.driveHeading.textContent = `Videos on ${baseName(state.path)}`;
   els.driveTotal.textContent = state.videos.length ? totalText(state.videos.length, sumOf(state.videos)) : "";
@@ -1999,7 +2026,7 @@ function applyView() {
 }
 
 function bindEvents() {
-  els.scanBtn.addEventListener("click", refresh);
+  els.scanBtn.addEventListener("click", () => refresh(state.drives));
   els.browseBtn.addEventListener("click", () => void openPicker());
   els.emptyBtn.addEventListener("click", () => { if (state.videos.length || state.others.size) clearFilters(); else void openPicker(); });
   els.searchInput.addEventListener("input", debounce(() => refilter(), 120));

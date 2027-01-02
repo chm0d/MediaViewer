@@ -12,6 +12,7 @@ A fast, responsive browser-based video dashboard for scanning folders, browsing 
 - Enhance (Off / Light / Strong) in the player: cleans up, upscales to 1080p and sharpens while you watch
 - Each card names its drive and folder; the player shows the full path
 - `Storage` tab: free space on every connected drive, how it is connected and formatted, and how many of your videos it holds. `Only added drives` hides the ones that are not in your list
+- Refresh all drives at once with the button next to `Drives`, or one drive with the button on its row
 - `Duplicates` page, under `Clean up`: videos with the same name and exactly the same size, on any of your drives, with a summary of how many there are and the space they use. Same size but another name is listed apart as `Possible`. Nothing is deleted
 - Totals for all drives together, also under the drive list, and for the open drive
 - See and search the open drive, or every drive in the list with `All drives` next to the search box
