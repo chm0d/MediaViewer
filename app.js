@@ -894,7 +894,8 @@ function watchEnds() {
 const sumOf = (videos) => videos.reduce((sum, v) => sum + (v.size || 0), 0);
 const totalText = (count, size) => `${plural(count, "video")}, ${fileSize(size)}`;
 
-// What is stored on all drives together, and on the open one, whatever is searched or filtered for.
+// What is stored on all drives together and, while only that one is listed, on the open drive. Searches
+// and filters make no difference here.
 function renderTotals() {
   let count = 0;
   let size = 0;
@@ -909,7 +910,7 @@ function renderTotals() {
   const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
   els.allTotal.textContent = [count && totalText(count, size), failed.length && `Without ${failed.join(", ")}, which could not be read`,
     missing ? `Still reading ${plural(missing, "drive")}…` : checking && `Checking ${plural(checking, "drive")} for changes…`].filter(Boolean).join(". ");
-  els.driveHead.hidden = state.drives.length < 2 || !state.path;
+  els.driveHead.hidden = searchingAll() || state.drives.length < 2 || !state.path;
   els.driveHeading.textContent = `Videos on ${baseName(state.path)}`;
   els.driveTotal.textContent = state.videos.length ? totalText(state.videos.length, sumOf(state.videos)) : "";
 }
