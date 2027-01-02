@@ -23,6 +23,7 @@
         <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 5h5v4H4zM4 15h5v4H4zM12 7h8M12 17h8"/></symbol>
         <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-copies" viewBox="0 0 24 24"><path d="M9 9h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM16 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
         <symbol id="i-drive" viewBox="0 0 24 24"><path d="M6 5h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l3-8ZM3 13h18M17 16h.01"/></symbol>
         <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
         <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
@@ -58,6 +59,8 @@
             <svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add drive
           </button>
           <button id="cleanBtn" class="btn quiet add-drive" type="button" aria-haspopup="dialog">Clean up</button>
+          <a id="duplicatesTab" class="btn quiet add-drive" href="#duplicates"><svg class="i" aria-hidden="true"><use href="#i-copies"/></svg>Duplicates</a>
+          <p id="railTotal" class="rail-total" hidden><b>All drives</b><span id="railTotalText"></span></p>
         </section>
 
         <nav id="folderList" class="folders" aria-label="Folders"></nav>
@@ -159,11 +162,30 @@
         </section>
       </main>
 
+      <main id="duplicatesView" class="library storage" tabindex="-1" hidden>
+        <header class="section-head">
+          <h2>Duplicates</h2>
+          <p id="dupScope" class="status" role="status"></p>
+        </header>
+        <dl id="dupSummary" class="dup-summary"></dl>
+        <p id="dupWhere" class="dup-where"></p>
+        <div class="dup-kinds" role="group" aria-label="Which ones to show">
+          <button id="dupSureBtn" class="btn quiet scope" type="button"></button>
+          <button id="dupMaybeBtn" class="btn quiet scope" type="button"></button>
+        </div>
+        <p id="dupNote" class="status dup-note"></p>
+        <div id="dupList" class="dup-list"></div>
+        <div id="dupSentinel" aria-hidden="true"></div>
+      </main>
+
       <main id="storageView" class="library storage" tabindex="-1" hidden>
         <header class="section-head">
           <h2>Storage</h2>
           <p id="storageTotal" class="status" role="status"></p>
-          <button id="storageRefreshBtn" class="btn quiet" type="button">Refresh</button>
+          <div class="storage-actions">
+            <button id="addedOnlyBtn" class="btn quiet scope" type="button" aria-pressed="false" title="Show only the drives in your list, not everything that is connected" hidden>Only added drives</button>
+            <button id="storageRefreshBtn" class="btn quiet" type="button">Refresh</button>
+          </div>
         </header>
         <div id="storageDrives" class="disks"></div>
         <section id="storageImages" hidden>

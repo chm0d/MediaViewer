@@ -5,6 +5,7 @@ const LIBRARY_KEY = "velocity.library.v1";
 const VIEW_KEY = "velocity.view.v1";
 const ENHANCE_KEY = "velocity.enhance.v1";
 const ALL_DRIVES_KEY = "velocity.search.all.v1";
+const ADDED_ONLY_KEY = "velocity.storage.added.v1";
 const MAX_BACKGROUND_SCANS = 2;
 const BATCH_SIZE = 90;
 const MAX_LENGTH_REQUESTS = 2;
@@ -337,7 +338,7 @@ function searchText(video) {
 
 /* -------------------- Search across drives -------------------- */
 
-const videoById = (id) => state.byId.get(id) || state.others.get(id);
+const videoById = (id) => state.byId.get(id) || state.others.get(id) || dupes.byId.get(id);
 const searchingAll = () => state.searchAll && state.drives.length > 1;
 const otherDrives = () => state.drives.filter((path) => path !== state.path);
 // Including those of which only the list from last time is known.
@@ -449,7 +450,7 @@ function gatherVideos() {
 // keepPlace: more results arrived by themselves, so do not throw the reader back to the first batch.
 function refilter(keepPlace = false) {
   const shown = keepPlace ? state.shown : 0;
-  const reading = keepPlace && state.from && !pages.storage ? state.filtered[state.from + firstInView()] : null; // after a jump by letter
+  const reading = keepPlace && state.from && pages.current === "videos" ? state.filtered[state.from + firstInView()] : null; // after a jump by letter
   const top = reading && els.videoContainer.children[firstInView()].getBoundingClientRect().top;
   if (searchingAll()) readOtherDrives();
   markFolders();
@@ -463,25 +464,28 @@ function refilter(keepPlace = false) {
 
 /* -------------------- Storage -------------------- */
 
-const pages = { storage: false, scrollY: 0, token: 0 };
+const pages = { current: "videos", scrollY: 0, token: 0, found: null, addedOnly: loadJSON(ADDED_ONLY_KEY, false) === true };
 
-// The address ends in #storage on that page, so Back and reloading work.
+// The address ends in #storage or #duplicates on those pages, so Back and reloading work.
 function showPage() {
-  const storage = location.hash === "#storage";
-  if (storage === pages.storage) return;
-  if (storage) pages.scrollY = window.scrollY;
-  pages.storage = storage;
-  document.body.classList.toggle("on-storage", storage);
-  els.library.hidden = storage;
-  els.storageView.hidden = !storage;
-  els.letterIndex.style.visibility = storage ? "hidden" : "";
-  (storage ? els.storageTab : els.videosTab).setAttribute("aria-current", "page");
-  (storage ? els.videosTab : els.storageTab).removeAttribute("aria-current");
-  window.scrollTo(0, storage ? 0 : pages.scrollY);
-  if (storage) void loadStorage();
+  const page = { "#storage": "storage", "#duplicates": "duplicates" }[location.hash] || "videos";
+  if (page === pages.current) return;
+  if (pages.current === "videos") pages.scrollY = window.scrollY;
+  pages.current = page;
+  document.body.classList.toggle("on-page", page !== "videos");
+  els.library.hidden = page !== "videos";
+  els.storageView.hidden = page !== "storage";
+  els.duplicatesView.hidden = page !== "duplicates";
+  els.letterIndex.style.visibility = page === "videos" ? "" : "hidden";
+  for (const [name, tab] of [["videos", els.videosTab], ["storage", els.storageTab], ["duplicates", els.duplicatesTab]]) {
+    if (name === page) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, page === "videos" ? pages.scrollY : 0);
+  if (page === "storage") void loadStorage();
+  if (page === "duplicates") renderDuplicates();
 }
 
-const showVideos = () => { if (pages.storage) { location.hash = "#videos"; showPage(); } };
+const showVideos = () => { if (pages.current !== "videos") { location.hash = "#videos"; showPage(); } };
 
 // Free space shows at once; how the drives are connected can take longer.
 async function loadStorage() {
@@ -492,10 +496,13 @@ async function loadStorage() {
   try {
     const first = await apiGet("storage");
     if (token !== pages.token) return;
-    renderStorage(first);
+    pages.found = first;
+    renderStorage();
     if (!first.complete) {
       const full = await apiGet("storage", { details: 1 });
-      if (token === pages.token) renderStorage(full);
+      if (token !== pages.token) return;
+      pages.found = full;
+      renderStorage();
     }
   } catch (error) {
     if (token !== pages.token) return;
@@ -505,12 +512,37 @@ async function loadStorage() {
   if (token === pages.token) els.storageRefreshBtn.disabled = false;
 }
 
-function renderStorage({ drives, total, free, complete }) {
-  els.storageTotal.textContent = `${capacity(free)} available of ${capacity(total)} in total`;
+function renderStorage() {
+  if (!pages.found) return;
+  const { complete } = pages.found;
+  const addedOnly = pages.addedOnly && state.drives.length > 0; // without a list there is nothing to narrow down to
+  els.addedOnlyBtn.hidden = !state.drives.length;
+  els.addedOnlyBtn.setAttribute("aria-pressed", String(addedOnly));
+  const drives = addedOnly ? pages.found.drives.filter((d) => state.drives.some((path) => isOnDisk(path, d.path))) : pages.found.drives;
+  const { total, free } = addedOnly ? spaceOf(drives) : pages.found;
+  els.storageTotal.textContent = addedOnly && !drives.length
+    ? "None of the drives in your list are connected."
+    : `${capacity(free)} available of ${capacity(total)} ${addedOnly ? "on added drives" : "in total"}`;
   els.storageDrives.replaceChildren(...drives.filter((d) => !d.diskImage).map((d) => diskCard(d, complete)));
   els.storageImageList.replaceChildren(...drives.filter((d) => d.diskImage).map((d) => diskCard(d, complete)));
   els.storageImages.hidden = !els.storageImageList.children.length;
 }
+
+function setAddedOnly(on) {
+  pages.addedOnly = on;
+  saveJSON(ADDED_ONLY_KEY, on);
+  renderStorage();
+}
+
+// Real drives only, counting space that drives share once, like the server does for all of them.
+function spaceOf(drives) {
+  const pools = [...new Map(drives.filter((d) => !d.diskImage).map((d) => [d.pool, d])).values()];
+  const sum = (field) => pools.reduce((total, d) => total + d[field], 0);
+  return { total: sum("total"), free: sum("free") };
+}
+
+// Whether a listed drive or folder is on the disk at this place. What is in /Volumes is never on the startup disk.
+const isOnDisk = (path, mount) => path === mount || (mount === "/" ? !path.startsWith("/Volumes/") : isUnder(path, mount));
 
 function diskCard(drive, complete) {
   const card = make("article", drive.low ? "disk low" : "disk");
@@ -549,8 +581,7 @@ function diskCard(drive, complete) {
 
 // The videos found in the listed drives and folders that are on this drive.
 function videosOn(mount) {
-  const on = (path) => path === mount || (mount === "/" ? !path.startsWith("/Volumes/") : isUnder(path, mount));
-  const listed = outermostDrives().filter((path) => on(path) && (path === state.path || scans.done.has(path)));
+  const listed = outermostDrives().filter((path) => isOnDisk(path, mount) && (path === state.path || scans.done.has(path)));
   if (!listed.length) return "";
   const lists = listed.map(videosIn);
   return `${lists.reduce((sum, videos) => sum + videos.length, 0).toLocaleString()} (${capacity(lists.reduce((sum, videos) => sum + sumOf(videos), 0))})`;
@@ -566,6 +597,127 @@ function capacity(bytes) {
   return `${value.toFixed(2)} TB`;
 }
 
+/* -------------------- Duplicates -------------------- */
+
+const DUP_BATCH = 60;
+const dupes = { lists: [], sure: [], maybe: [], byId: new Map(), maybeShown: false, shown: 0 };
+
+// "/Volumes/Films/Old" is easier to read as "Films/Old".
+const placeName = (path) => path.replace(/^\/(Volumes|mnt|media)\/(?=.)/, "");
+const diskOf = (path) => (/^\/(?:Volumes|mnt|media)\/([^/]+)/.exec(path) || [])[1] || "Startup disk";
+
+// "Film (1).mp4", "Film copy 2.mp4" and "Film - Copy.mp4" are what computers call a copy of "Film.mp4".
+const copyName = (name) => name.normalize("NFC").toLowerCase().replace(/(\s*\(\d+\)|\s+(-\s+)?copy(\s+\d+|\s*\(\d+\))?)(?=\.[^.]+$)/, "");
+
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  items.forEach((item) => { const key = keyOf(item); if (groups.has(key)) groups.get(key).push(item); else groups.set(key, [item]); });
+  return [...groups.values()];
+}
+
+// Lengths are only known for some videos, but when they differ it is not the same video.
+function sameLength(videos) {
+  const known = videos.map((v) => v.duration).filter(Boolean);
+  return known.length < 2 || Math.max(...known) - Math.min(...known) <= 2;
+}
+
+// Files with the same name and exactly the same size are taken to be copies. The same size alone is not
+// enough: some formats round it, so unrelated videos can match. Those are listed apart.
+function findDuplicates(videos) {
+  const sure = [];
+  const maybe = [];
+  for (const sized of groupBy(videos.filter((v) => v.size > 0), (v) => v.size)) {
+    if (sized.length < 2) continue;
+    const named = groupBy(sized, (v) => copyName(v.name));
+    sure.push(...named.filter((group) => group.length > 1 && sameLength(group)));
+    if (named.length > 1 && sameLength(sized)) maybe.push(sized);
+  }
+  const extra = (group) => group[0].size * (group.length - 1);
+  const biggest = (a, b) => extra(b) - extra(a);
+  return { sure: sure.sort(biggest), maybe: maybe.sort(biggest) };
+}
+
+function renderDuplicates() {
+  const lists = outermostDrives().map(videosIn);
+  const same = lists.length === dupes.lists.length && lists.every((list, i) => list === dupes.lists[i]);
+  if (!same) {
+    Object.assign(dupes, { lists }, findDuplicates(lists.flat()));
+    dupes.byId = new Map([...dupes.sure, ...dupes.maybe].flat().map((v) => [v.id, v]));
+  }
+  const { sure, maybe } = dupes;
+  const extra = sure.reduce((sum, group) => sum + group.length - 1, 0);
+  const space = sure.reduce((sum, group) => sum + group[0].size * (group.length - 1), 0);
+  const apart = sure.filter((group) => new Set(group.map((v) => diskOf(v.path))).size === group.length).length;
+  const count = lists.reduce((sum, list) => sum + list.length, 0);
+  els.dupScope.textContent = [`Compared ${plural(count, "video")} on ${plural(lists.filter((list) => list.length).length, "drive")}`, readingNote()].filter(Boolean).join(". ");
+  const facts = [["videos with copies", sure.length.toLocaleString()], ["extra copies", extra.toLocaleString()], ["used by extra copies", fileSize(space)]];
+  els.dupSummary.replaceChildren(...facts.map(([name, value]) => {
+    const fact = make("div");
+    fact.append(make("dt", "", name), make("dd", "", value));
+    return fact;
+  }));
+  els.dupWhere.textContent = sure.length
+    ? `${apart.toLocaleString()} only have copies on different drives, which may be backups. ${(sure.length - apart).toLocaleString()} have copies on the same drive.`
+    : count ? "No duplicates found." : "Add a drive to look for duplicates.";
+  els.dupSureBtn.textContent = `Duplicates (${sure.length.toLocaleString()})`;
+  els.dupMaybeBtn.textContent = `Possible (${maybe.length.toLocaleString()})`;
+  els.dupSureBtn.setAttribute("aria-pressed", String(!dupes.maybeShown));
+  els.dupMaybeBtn.setAttribute("aria-pressed", String(dupes.maybeShown));
+  els.dupNote.textContent = dupes.maybeShown
+    ? "Exactly the same size but different names. Some are renamed copies, others are different videos, so play them before deciding. They are not in the numbers above."
+    : "Same name and exactly the same size, most space first. The contents are not compared, and nothing is deleted here. Press a copy to play it.";
+  if (!same || !els.dupList.children.length) listDuplicates(Math.max(DUP_BATCH, dupes.shown));
+}
+
+function showDuplicateKind(maybe) {
+  dupes.maybeShown = maybe;
+  els.dupList.replaceChildren();
+  dupes.shown = 0;
+  renderDuplicates();
+}
+
+function listDuplicates(upTo) {
+  els.dupList.replaceChildren();
+  dupes.shown = 0;
+  moreDuplicates(upTo);
+}
+
+function moreDuplicates(count = DUP_BATCH) {
+  const next = (dupes.maybeShown ? dupes.maybe : dupes.sure).slice(dupes.shown, dupes.shown + count);
+  dupes.shown += next.length;
+  els.dupList.append(...next.map(duplicateCard));
+  dupObserver.unobserve(els.dupSentinel); // observers only report changes, so ask again
+  if (next.length) dupObserver.observe(els.dupSentinel);
+}
+
+const dupObserver = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) moreDuplicates(); }, { rootMargin: "800px" });
+
+function duplicateCard(group) {
+  const card = make("article", "dup");
+  const head = make("header");
+  const { size } = group[0];
+  head.append(make("h3", "", dupes.maybeShown ? `${group.length} files of ${fileSize(size)}` : cleanName(group[0].name)),
+    make("span", "status", dupes.maybeShown ? "" : `${group.length} copies of ${fileSize(size)}`));
+  const list = make("ul");
+  list.append(...group.map((video) => {
+    const row = make("li");
+    const play = make("button", "copy");
+    play.type = "button";
+    play.title = video.path;
+    play.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-play"/></svg>';
+    const where = make("span");
+    const disk = diskOf(video.path);
+    const place = placeName(video.path);
+    where.append(make("b", "", disk), place.startsWith(`${disk}/`) ? place.slice(disk.length) : ` ${place}`);
+    play.append(where);
+    play.addEventListener("click", () => void openPlayer(video.id));
+    row.append(play);
+    return row;
+  }));
+  card.append(head, list);
+  return card;
+}
+
 /* -------------------- Rendering -------------------- */
 
 function render() {
@@ -578,6 +730,7 @@ function render() {
 }
 
 function renderDrives() {
+  if (pages.current === "storage") renderStorage(); // the list decides what shows there
   const hadFocus = els.driveList.contains(document.activeElement);
   els.driveList.hidden = !state.drives.length;
   els.driveList.replaceChildren(...state.drives.map((path) => {
@@ -624,9 +777,11 @@ function renderFolders() {
   els.folderList.replaceChildren(...[["", state.videos.length], ...names.map((n) => [n, counts.get(n)])].map(([name, count]) => {
     const btn = make("button", "folder");
     btn.type = "button";
-    btn.title = name || "Every folder on this drive";
+    btn.title = name || `Every folder on ${state.path}`;
     btn.dataset.folder = name;
-    btn.append(make("span", "", name || "All folders"), make("span", "", count.toLocaleString()));
+    const label = make("span", "", name || "All folders");
+    if (!name) label.append(make("small", "", `on ${placeName(state.path)}`));
+    btn.append(label, make("span", "", count.toLocaleString()));
     btn.addEventListener("click", () => {
       showVideos();
       state.folder = name;
@@ -913,7 +1068,7 @@ function markLetter(key) {
 // because that video may be further along its row, or too near the end to reach the top.
 function trackLetter() {
   letters.frame = 0;
-  if (pages.storage) return;
+  if (pages.current !== "videos") return;
   if (Math.abs(window.scrollY - letters.scrollY) < 2) return;
   letters.scrollY = -1;
   if (filters.sort !== "name" || !els.videoContainer.children.length) { markLetter(""); return; }
@@ -1007,6 +1162,15 @@ const totalText = (count, size) => `${plural(count, "video")}, ${fileSize(size)}
 const outermostDrives = () => state.drives.filter((path) => !state.drives.some((other) => other !== path && isUnder(path, other)));
 const videosIn = (path) => (path === state.path ? state.videos : (scans.done.get(path) || { videos: [] }).videos);
 
+// Which drives the numbers do not cover yet.
+function readingNote() {
+  const missing = otherDrives().filter((path) => !scans.done.has(path) && !scans.failed.has(path)).length;
+  const checking = state.searchAll ? unreadDrives().length : missing;
+  const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
+  return [failed.length && `Without ${failed.join(", ")}, which could not be read`,
+    missing ? `Still reading ${plural(missing, "drive")}…` : checking && `Checking ${plural(checking, "drive")} for changes…`].filter(Boolean).join(". ");
+}
+
 // What is stored on all drives together and, while only that one is listed, on the open drive. Searches
 // and filters make no difference here.
 function renderTotals() {
@@ -1017,11 +1181,10 @@ function renderTotals() {
     count += videos.length;
     size += sumOf(videos);
   });
-  const missing = otherDrives().filter((path) => !scans.done.has(path) && !scans.failed.has(path)).length;
-  const checking = state.searchAll ? unreadDrives().length : missing;
-  const failed = otherDrives().filter((path) => scans.failed.has(path)).map(baseName);
-  els.allTotal.textContent = [count && totalText(count, size), failed.length && `Without ${failed.join(", ")}, which could not be read`,
-    missing ? `Still reading ${plural(missing, "drive")}…` : checking && `Checking ${plural(checking, "drive")} for changes…`].filter(Boolean).join(". ");
+  els.allTotal.textContent = [count && totalText(count, size), readingNote()].filter(Boolean).join(". ");
+  els.railTotal.hidden = !count;
+  els.railTotalText.textContent = totalText(count, size);
+  if (pages.current === "duplicates") renderDuplicates();
   els.driveHead.hidden = searchingAll() || state.drives.length < 2 || !state.path;
   els.driveHeading.textContent = `Videos on ${baseName(state.path)}`;
   els.driveTotal.textContent = state.videos.length ? totalText(state.videos.length, sumOf(state.videos)) : "";
@@ -1829,6 +1992,9 @@ function bindEvents() {
   els.undoRemoveBtn.addEventListener("click", undoRemoval);
   window.addEventListener("hashchange", showPage);
   els.storageRefreshBtn.addEventListener("click", () => void loadStorage());
+  els.dupSureBtn.addEventListener("click", () => showDuplicateKind(false));
+  els.dupMaybeBtn.addEventListener("click", () => showDuplicateKind(true));
+  els.addedOnlyBtn.addEventListener("click", () => setAddedOnly(!pages.addedOnly));
   els.cleanBtn.addEventListener("click", () => { els.cleanResult.textContent = ""; els.cleanModal.showModal(); });
   els.cleanRunBtn.addEventListener("click", () => void cleanUp());
   els.cleanModal.addEventListener("click", (event) => {

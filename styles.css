@@ -91,7 +91,9 @@ select option { background: var(--room-deep); }
   display: flex; flex-direction: column; gap: 1.1rem;
   padding: 1.4rem 0.75rem 0 calc(0.75rem + var(--safe-l));
   background: var(--room-deep); border-right: 1px solid var(--edge);
+  overflow-y: auto; scrollbar-width: none; /* on a short window; the folders scroll by themselves */
 }
+.rail > * { flex-shrink: 0; }
 .brand { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.6rem; }
 .brand svg { flex: none; width: 26px; height: 26px; color: var(--lamp); }
 .brand h1 { font-size: 1.5rem; line-height: 1; font-weight: 800; font-stretch: 125%; letter-spacing: -0.02em; }
@@ -104,7 +106,7 @@ select option { background: var(--room-deep); }
 
 .drives-head { display: flex; align-items: center; justify-content: space-between; padding-left: 0.6rem; }
 .drives-head h2 { font-size: 1rem; font-stretch: 100%; }
-.drive-list { display: grid; gap: 0.25rem; max-height: 42vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--seat-lift) transparent; }
+.drive-list { display: grid; gap: 0.25rem; max-height: 34vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--seat-lift) transparent; }
 .drive { display: flex; align-items: center; min-width: 0; border-radius: 12px; }
 .drive.active { background: var(--seat-lift); }
 .drive-btn {
@@ -123,13 +125,14 @@ select option { background: var(--room-deep); }
 .drive-note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-scanning #scanBtn svg { animation: turn 1.1s linear infinite; }
 
-.folders { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: calc(1rem + var(--safe-b)); scrollbar-width: thin; scrollbar-color: var(--seat-lift) transparent; }
+.folders { flex: 1 0 0; min-height: 11rem; overflow-y: auto; padding-bottom: calc(1rem + var(--safe-b)); scrollbar-width: thin; scrollbar-color: var(--seat-lift) transparent; }
 .folder {
   display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;
   width: 100%; min-height: 40px; padding: 0.35rem 0.8rem;
   border: 0; border-radius: 10px; background: transparent; text-align: left; font-stretch: 92%;
 }
-.folder span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder span:first-child, .folder small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder small { display: block; color: var(--dim); font-size: 0.8rem; font-weight: 400; }
 .folder span:last-child { color: var(--dim); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .folder[aria-pressed="true"] { background: var(--seat-lift); font-weight: 650; }
 
@@ -190,7 +193,7 @@ input::placeholder { color: var(--dim); opacity: 1; }
 .library[hidden] { display: none; }
 .storage { padding-top: 1.4rem; }
 .storage .section-head { align-items: center; }
-#storageRefreshBtn { margin-left: auto; }
+.storage-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-left: auto; }
 #storageImages { margin-top: 2.2rem; }
 .storage-note { margin-top: 1.4rem; }
 .disks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 1rem; }
@@ -211,6 +214,32 @@ input::placeholder { color: var(--dim); opacity: 1; }
 .disk dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0.9rem 0 0; font-size: 0.88rem; }
 .disk dt { color: var(--dim); }
 .disk dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* ---------- Duplicates ---------- */
+a.btn { color: inherit; text-decoration: none; }
+#duplicatesTab[aria-current] { background: var(--seat-lift); box-shadow: none; }
+#duplicatesTab .i { width: 19px; height: 19px; }
+.rail-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.1rem 0.8rem; margin: 0.9rem 0 0; padding: 0 0.8rem; font-size: 0.92rem; }
+.rail-total[hidden] { display: none; }
+.rail-total b { font-weight: 650; }
+.rail-total span { color: var(--dim); font-variant-numeric: tabular-nums; }
+.dup-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 0; }
+.dup-summary div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 1.1rem; border-radius: 14px; background: var(--seat); }
+.dup-summary dt { color: var(--dim); font-size: 0.92rem; }
+.dup-summary dd { margin: 0; font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dup-where { margin: 1rem 0 1.4rem; }
+.dup-kinds { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.dup-note { margin: 0.8rem 0 1rem; max-width: 46rem; }
+.dup-list { display: grid; gap: 0.8rem; }
+.dup { min-width: 0; padding: 0.9rem 0.5rem 0.5rem; border-radius: 14px; background: var(--seat); }
+.dup header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1rem 1rem; padding: 0 0.6rem 0.4rem; }
+.dup h3 { min-width: 0; margin: 0; font-size: 1.02rem; font-weight: 650; overflow-wrap: anywhere; }
+.dup ul { margin: 0; padding: 0; list-style: none; }
+.copy { display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 44px; padding: 0.35rem 0.6rem; border: 0; border-radius: 10px; background: transparent; text-align: left; font-size: 0.92rem; }
+.copy .i { width: 17px; height: 17px; color: var(--dim); }
+.copy span { min-width: 0; color: var(--dim); overflow-wrap: anywhere; }
+.copy b { color: var(--screen); font-weight: 650; }
+@media (hover: hover) { .copy:hover { background: var(--seat-lift); } }
 
 /* ---------- Letter index ---------- */
 .letters {
@@ -367,7 +396,7 @@ dialog { color: inherit; border: 0; padding: 0; }
   .rail { position: static; height: auto; gap: 0.9rem; border-right: 0; padding: calc(0.9rem + env(safe-area-inset-top, 0px)) 0 0.9rem; }
   .brand { display: none; }
   .tabs { margin: 0 var(--gutter) 0 calc(var(--gutter) + var(--safe-l)); }
-  .on-storage .drives, .on-storage .folders { display: none; }
+  .on-page .drives, .on-page .folders { display: none; }
   .storage { padding-top: 0.4rem; }
   .drives-head { padding: 0 0.6rem 0 calc(var(--gutter) + var(--safe-l)); }
   .drive-list { display: flex; gap: 0.5rem; max-height: none; overflow: auto hidden; padding: 0 var(--gutter); scrollbar-width: none; }
@@ -376,11 +405,16 @@ dialog { color: inherit; border: 0; padding: 0; }
   .drive-text small { display: none; }
   .add-drive { width: calc(100% - 2 * var(--gutter)); margin: 0.6rem var(--gutter) 0; }
   .drive-note { margin: 0.6rem var(--gutter) 0; padding: 0; }
-  .folders { flex: none; display: flex; gap: 0.5rem; overflow: auto hidden; padding: 0 var(--gutter); scrollbar-width: none; }
+  .rail-total { margin: 0.8rem var(--gutter) 0 calc(var(--gutter) + var(--safe-l)); padding: 0; justify-content: flex-start; }
+  .dup-summary { gap: 0.6rem; }
+  .dup-summary div { padding: 0.8rem; }
+  .dup-summary dd { font-size: 1.15rem; }
+  .dup-summary dt { font-size: 0.8rem; }
+  .folders { flex: none; min-height: 0; display: flex; gap: 0.5rem; overflow: auto hidden; padding: 0 var(--gutter); scrollbar-width: none; }
   .folders::-webkit-scrollbar { display: none; }
   .folder { flex: none; width: auto; max-width: 15rem; min-height: 44px; padding: 0 1rem; border-radius: 22px; background: var(--seat); }
   .folder[aria-pressed="true"] { background: var(--screen); color: var(--room-deep); }
-  .folder[aria-pressed="true"] span:last-child { color: inherit; }
+  .folder[aria-pressed="true"] span:last-child, .folder[aria-pressed="true"] small { color: inherit; }
 
   .library { padding-left: calc(var(--gutter) + var(--safe-l)); }
   /* Scrolling tucks the filters away and keeps search in reach */
